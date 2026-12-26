@@ -90,6 +90,48 @@ jobs:
           test -s _site/src/main.mjs
           test -s _site/assets/models/aether_gt_rs.glb
 
+      # Bundle Three.js and Rapier locally. This avoids runtime CDN/import-map
+      # failures on mobile networks and makes the published game self-contained.
+      - name: Bundle browser engine and physics locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock esbuild@0.25.0 three@0.187.0 @dimforge/rapier3d-compat@0.21.0
+          ./node_modules/.bin/esbuild _site/src/main.mjs --bundle --format=esm --platform=browser --target=es2022 --outfile=_site/src/app.bundle.js --loader:.wasm=file --asset-names=assets/[name]-[hash]
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path('_site/index.html')
+          source = html.read_text()
+          source, n = re.subn(r'\s*<script type="importmap">.*?</script>\s*', '\\n', source, count=1, flags=re.S)
+          if n != 1:
+              raise SystemExit('Expected exactly one import map in index.html')
+          source, n = re.subn(r'<script type="module" src="src/main\\.mjs"></script>', '<script type="module" src="src/app.bundle.js"></script>', source, count=1)
+          if n != 1:
+              raise SystemExit('Expected main.mjs module entry in index.html')
+          watchdog = '''
+          <script>
+          (() => {
+            const timer = setTimeout(() => {
+              if (!window.__AETHER_BOOT_STARTED) {
+                const text = document.getElementById('loadingText');
+                const bar = document.getElementById('loadingBar');
+                if (text) text.textContent = 'ENGINE MODULE FAILED TO LOAD — REFRESH TO RETRY';
+                if (bar) bar.style.width = '100%';
+                console.error('[AETHER] Startup module did not execute within 20 seconds.');
+              }
+            }, 20000);
+            window.__AETHER_BOOT_WATCHDOG = timer;
+          })();
+          </script>
+          '''
+          source = source.replace('</body>', watchdog + '\\n</body>')
+          html.write_text(source)
+          PY
+          test -s _site/src/app.bundle.js
+          grep -q 'src/app.bundle.js' _site/index.html
+          echo "Bundled game entry: $(wc -c < _site/src/app.bundle.js) bytes"
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
