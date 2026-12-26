@@ -133,12 +133,13 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           bundle = Path('_site/src/app.bundle.js')
-          bundle.write_text(
-              "window.__AETHER_BOOT_STARTED = true; clearTimeout(window.__AETHER_BOOT_WATCHDOG);\\n"
-              + bundle.read_text()
-          )
+          prefix = "window.__AETHER_BOOT_STARTED = true; clearTimeout(window.__AETHER_BOOT_WATCHDOG);"
+          bundle.write_text(prefix + chr(10) + bundle.read_text())
+          if not bundle.read_text().startswith(prefix + chr(10)):
+              raise SystemExit('Startup marker must be followed by a real newline')
           PY
-          echo "Bundled game entry: $(wc -c < _site/src/app.bundle.js) bytes"
+          node --input-type=module --check < _site/src/app.bundle.js
+          echo "Bundled game entry syntax: valid; $(wc -c < _site/src/app.bundle.js) bytes"
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
