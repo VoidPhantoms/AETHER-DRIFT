@@ -121,12 +121,8 @@ jobs:
               raise SystemExit('Expected exactly one race-start audio unlock wait in src/main.mjs')
           source = source.replace(old, replacement, 1)
           source = source.replace(old_race, "    audio.setRunning(true);\n    void audio.unlock().catch(() => false);", 1)
-          race_toast = "showToast('3D systems could not initialize. Check the network connection.');"
-          if source.count(race_toast) != 1:
-              raise SystemExit('Expected exactly one generic race initialization toast')
-          source = source.replace(race_toast, "showToast('3D INIT FAILED: ' + String(error?.message || error).slice(0, 110), 10000);", 1)
-          if '3D INIT FAILED:' not in source:
-              raise SystemExit('Race initialization diagnostics were not installed')
+          if 'await audio.unlock' in source:
+              raise SystemExit('Audio unlock must not block boot or race start')
           if 'await audio.unlock' in source or source.count('const unlockAudio = () =>') != 1 or "window.addEventListener('pointerdown', unlockAudio" not in source:
               raise SystemExit('Non-blocking audio startup patch did not apply correctly')
           path.write_text(source)
@@ -134,6 +130,30 @@ jobs:
           PY
           grep -q "pointerdown', unlockAudio" _site/src/main.mjs
           ! grep -q 'await audio.unlock()' _site/src/main.mjs
+
+          # Rapier exposes setIndexForwardAxis as a property setter, not a callable method.
+          python3 - <<'PY'
+          from pathlib import Path
+          physics_path = Path('_site/src/physics.mjs')
+          physics = physics_path.read_text()
+          old_axis = 'this.controller.setIndexForwardAxis(2);'
+          if physics.count(old_axis) != 1:
+              raise SystemExit('Expected one Rapier forward-axis API call in src/physics.mjs')
+          physics = physics.replace(old_axis, 'this.controller.setIndexForwardAxis = 2;', 1)
+          if old_axis in physics or 'this.controller.setIndexForwardAxis = 2;' not in physics:
+              raise SystemExit('Rapier forward-axis setter migration failed')
+          physics_path.write_text(physics)
+          test_path = Path('_site/tests/physics-contract.cjs')
+          test = test_path.read_text()
+          old_fake = 'setIndexForwardAxis(axis) { this.forwardAxis = axis; }'
+          if test.count(old_fake) != 1:
+              raise SystemExit('Physics contract mock does not match the expected Rapier accessor')
+          test_path.write_text(test.replace(old_fake, 'set setIndexForwardAxis(axis) { this.forwardAxis = axis; }', 1))
+          print('Rapier API fix applied: forward axis uses the supported property setter.')
+          PY
+          grep -Fq 'this.controller.setIndexForwardAxis = 2;' _site/src/physics.mjs
+          ! grep -Fq 'this.controller.setIndexForwardAxis(2)' _site/src/physics.mjs
+          node _site/tests/physics-contract.cjs
 
           # Enforce the HTML hidden state after all component display declarations.
           python3 - <<'PY'
