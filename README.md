@@ -1,10 +1,18 @@
 # AETHER / DRIFT
 
-AETHER / DRIFT is a browser-based 3D hypercar racing game built with Three.js and Rapier. It includes the AETHER GT-RS GLB vehicle, three race environments, garage camera views, dynamic weather, vehicle audio, keyboard/touch controls, optional device-tilt steering, and CrazyGames SDK v3 integration.
+AETHER / DRIFT is a browser-based 3D hypercar racing game built with Three.js and Rapier. The intended build includes the AETHER GT-RS GLB vehicle, race environments, garage camera views, dynamic weather, vehicle audio, keyboard/touch controls, optional device-tilt steering, and CrazyGames SDK v3 integration.
+
+## Deployment status
+
+GitHub Pages automation is configured, but the current staged source archive is incomplete and deployment is intentionally blocked. The uploaded 15 Base64 segments decode to a truncated ZIP: the vehicle GLB payload is cut off and the ZIP central directory is absent. The workflow will not publish a partial build.
+
+Upload the complete `AETHER-DRIFT-Reference-Edition.zip` source package and replace the incomplete `AETHER-DRIFT-DEPLOY.zip.b64.segment-*` fragments with a contiguous, ordered set of segments. See [DEPLOYMENT_STATUS.md](DEPLOYMENT_STATUS.md) for the exact validation result and expected upload format.
+
+Once a complete archive is present, every push to `main` will validate and deploy the extracted site automatically.
 
 ## Run locally
 
-Serve this folder over HTTP (ES modules and WebAssembly require a local web server):
+Serve the complete extracted project over HTTP (ES modules and WebAssembly require a local web server):
 
 ```bash
 python -m http.server 8080
@@ -26,29 +34,21 @@ Open http://localhost:8080.
 
 The CrazyGames SDK v3 is initialized before platform APIs are used. Progress Save requires enabling the Data module in CrazyGames publisher settings. No advertisement placements are enabled in this build.
 
-## GitHub Pages
+## GitHub Pages URL
 
-Every push to `main` runs `.github/workflows/deploy-pages.yml`. The workflow reconstructs the game from the 15 ordered `AETHER-DRIFT-DEPLOY.zip.b64.segment-00` through `segment-14` files, validates Base64, ZIP CRCs, required game files, safe archive paths and the GLB signature, then publishes the extracted site with GitHub Pages.
-
-After a successful Actions deployment, the game URL is:
+After a successful deployment, the expected URL is:
 
 https://voidphantoms.github.io/AETHER-DRIFT/
 
-Monitor the **Actions** tab for the deployment run and the `github-pages` environment URL.
+Monitor the **Actions** tab and the `github-pages` environment for deployment status.
 
-## Source package reconstruction
+## Source archive format
 
-```bash
-cat AETHER-DRIFT-DEPLOY.zip.b64.segment-* | base64 --decode > AETHER-DRIFT-DEPLOY.zip
-unzip -t AETHER-DRIFT-DEPLOY.zip
-unzip -o AETHER-DRIFT-DEPLOY.zip -d .
-```
-
-The older `.part-*` files are incomplete staging fragments; do not use them for deployment.
+Split the complete ZIP into consecutive Base64 segments named `AETHER-DRIFT-DEPLOY.zip.b64.segment-00`, `segment-01`, and so on. Use 5,000 Base64 characters per segment; only the final segment may be shorter. Concatenating the files in lexical order must produce the complete Base64-encoded ZIP.
 
 ## Verification
 
-The deployment workflow performs archive integrity checks and verifies the required entry point, main module and GLB vehicle model before publishing. Live browser gameplay, device gyro, CrazyGames Preview and real Rapier WASM behavior must still be verified in supported browsers/devices before public release.
+The deployment workflow checks segment ordering and boundaries, ZIP integrity and CRCs, safe extraction paths, required entry points, and the GLB signature before publishing. Browser gameplay, device gyro, CrazyGames Preview and physical-device Rapier behavior remain release checks after deployment.
 
 ## License and third-party dependencies
 

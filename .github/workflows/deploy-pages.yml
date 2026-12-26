@@ -30,24 +30,40 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           segments=(AETHER-DRIFT-DEPLOY.zip.b64.segment-*)
-          if [[ ${#segments[@]} -ne 15 ]]; then
-            echo "Expected 15 archive segments; found ${#segments[@]}" >&2
+          if [[ ${#segments[@]} -eq 0 ]]; then
+            echo "No numbered source archive segments found. Upload the complete AETHER-DRIFT source archive first." >&2
             exit 1
           fi
           for i in "${!segments[@]}"; do
             expected="AETHER-DRIFT-DEPLOY.zip.b64.segment-$(printf '%02d' "$i")"
-            [[ "${segments[$i]}" == "$expected" ]] || { echo "Missing or misordered segment: $expected" >&2; exit 1; }
-            [[ "$(wc -c < "${segments[$i]}")" -eq 5000 ]] || { echo "Unexpected segment size: ${segments[$i]}" >&2; exit 1; }
+            [[ "${segments[$i]}" == "$expected" ]] || { echo "Missing or misordered archive segment: $expected" >&2; exit 1; }
+            size="$(wc -c < "${segments[$i]}")"
+            if (( i < ${#segments[@]} - 1 )); then
+              [[ "$size" -eq 5000 ]] || { echo "Segment must be 5,000 characters: ${segments[$i]}" >&2; exit 1; }
+            else
+              (( size > 0 && size <= 5000 && size % 4 == 0 )) || { echo "Final segment must be 1-5,000 characters and end on a Base64 boundary: ${segments[$i]}" >&2; exit 1; }
+            fi
           done
           cat "${segments[@]}" > /tmp/aether-drift.zip.b64
           base64 --decode /tmp/aether-drift.zip.b64 > /tmp/aether-drift.zip
           python3 - <<'PY'
-          from pathlib import PurePosixPath
-          from zipfile import ZipFile
+          from pathlib import Path, PurePosixPath
+          from zipfile import BadZipFile, ZipFile
 
           archive = '/tmp/aether-drift.zip'
-          required = {'index.html', 'src/main.mjs', 'assets/models/aether_gt_rs.glb'}
-          with ZipFile(archive) as zf:
+          try:
+              zf = ZipFile(archive)
+          except BadZipFile:
+              size = Path(archive).stat().st_size
+              raise SystemExit(
+                  'Deployment blocked: the uploaded source archive is incomplete or invalid. '
+                  f'GitHub reconstructed {size:,} bytes, but the ZIP central directory is missing. '
+                  'Upload the complete AETHER-DRIFT-Reference-Edition.zip, split it into ordered '
+                  'segment-00, segment-01, ... files (5,000 Base64 characters each; final segment may be shorter), '
+                  'and push them to main. No partial game will be published.'
+              )
+
+          with zf:
               bad = zf.testzip()
               if bad:
                   raise SystemExit(f'ZIP CRC failure in: {bad}')
@@ -57,6 +73,7 @@ jobs:
                   if path.is_absolute() or '..' in path.parts or '\\' in info.filename:
                       raise SystemExit(f'Unsafe ZIP path: {info.filename}')
                   names.add(info.filename)
+              required = {'index.html', 'src/main.mjs', 'assets/models/aether_gt_rs.glb'}
               missing = sorted(required - names)
               if missing:
                   raise SystemExit(f'Missing required game files: {missing}')
@@ -64,7 +81,9 @@ jobs:
               if len(glb) < 12 or glb[:4] != b'glTF':
                   raise SystemExit('Vehicle model is not a valid GLB header')
               zf.extractall('_site')
-          print(f'Archive validated; extracted {sum(1 for p in __import__("pathlib").Path("_site").rglob("*") if p.is_file())} files')
+
+          count = sum(1 for p in Path('_site').rglob('*') if p.is_file())
+          print(f'Archive validated; extracted {count} files')
           PY
           touch _site/.nojekyll
           test -s _site/index.html
