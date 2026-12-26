@@ -114,11 +114,15 @@ jobs:
             };
             window.addEventListener('pointerdown', unlockAudio, { passive: true });
             window.addEventListener('keydown', unlockAudio);"""
+          old_race = "    audio.setRunning(true); await audio.unlock();"
           if source.count(old) != 1:
               raise SystemExit('Expected exactly one boot-blocking audio.unlock() call in src/main.mjs')
+          if source.count(old_race) != 1:
+              raise SystemExit('Expected exactly one race-start audio unlock wait in src/main.mjs')
           source = source.replace(old, replacement, 1)
-          if old in source or source.count('const unlockAudio = () =>') != 1 or "window.addEventListener('pointerdown', unlockAudio" not in source:
-              raise SystemExit('Mobile audio startup patch did not apply correctly')
+          source = source.replace(old_race, "    audio.setRunning(true);\\n    void audio.unlock().catch(() => false);", 1)
+          if 'await audio.unlock' in source or source.count('const unlockAudio = () =>') != 1 or "window.addEventListener('pointerdown', unlockAudio" not in source:
+              raise SystemExit('Non-blocking audio startup patch did not apply correctly')
           path.write_text(source)
           print('Mobile startup patch applied: audio unlock now waits for user input, not initial boot.')
           PY
@@ -248,15 +252,26 @@ jobs:
 
               if (target.name === 'tablet-portrait') {
                 await page.locator('#startBtn').click({ timeout: 10000 });
-                await page.waitForFunction(() => {
-                  const loader = document.querySelector('#loadingScreen');
-                  const home = document.querySelector('#homeScreen');
-                  const hud = document.querySelector('#raceHud');
-                  return !!loader && !!home && !!hud && loader.hidden === true &&
-                    getComputedStyle(loader).display === 'none' && home.hidden === true &&
-                    getComputedStyle(home).display === 'none' && hud.hidden === false &&
-                    getComputedStyle(hud).display !== 'none';
-                }, null, { timeout: 60000 });
+                try {
+                  await page.waitForFunction(() => {
+                    const loader = document.querySelector('#loadingScreen');
+                    const home = document.querySelector('#homeScreen');
+                    const hud = document.querySelector('#raceHud');
+                    return !!loader && !!home && !!hud && loader.hidden === true &&
+                      getComputedStyle(loader).display === 'none' && home.hidden === true &&
+                      getComputedStyle(home).display === 'none' && hud.hidden === false &&
+                      getComputedStyle(hud).display !== 'none';
+                  }, null, { timeout: 45000 });
+                } catch (error) {
+                  const state = await page.evaluate(() => ({
+                    loadingText: document.querySelector('#loadingText')?.textContent,
+                    loaderHidden: document.querySelector('#loadingScreen')?.hidden,
+                    homeHidden: document.querySelector('#homeScreen')?.hidden,
+                    hudHidden: document.querySelector('#raceHud')?.hidden,
+                    toast: document.querySelector('#toast')?.textContent
+                  }));
+                  throw new Error('START RACE transition failed: ' + JSON.stringify(state) + '; ' + error.message);
+                }
                 console.log('PASS tablet-portrait: START RACE hides hangar and reveals race HUD.');
               }
               await context.close();
