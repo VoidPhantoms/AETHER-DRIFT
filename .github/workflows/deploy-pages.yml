@@ -130,6 +130,14 @@ jobs:
           PY
           test -s _site/src/app.bundle.js
           grep -q 'src/app.bundle.js' _site/index.html
+          python3 - <<'PY'
+          from pathlib import Path
+          bundle = Path('_site/src/app.bundle.js')
+          bundle.write_text(
+              "window.__AETHER_BOOT_STARTED = true; clearTimeout(window.__AETHER_BOOT_WATCHDOG);\\n"
+              + bundle.read_text()
+          )
+          PY
           echo "Bundled game entry: $(wc -c < _site/src/app.bundle.js) bytes"
 
       - name: Configure GitHub Pages
