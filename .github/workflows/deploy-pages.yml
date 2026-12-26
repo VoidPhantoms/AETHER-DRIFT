@@ -7,19 +7,19 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# Keep production deploys serialized; never cancel a deployment halfway through.
 concurrency:
   group: github-pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
+    name: Validate and package game
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -58,7 +58,7 @@ jobs:
               raise SystemExit(
                   'Deployment blocked: the uploaded source archive is incomplete or invalid. '
                   f'GitHub reconstructed {size:,} bytes, but the ZIP central directory is missing. '
-                  'Upload the complete AETHER-DRIFT-Reference-Edition.zip, split it into ordered '
+                  'Upload the complete AETHER-DRIFT source archive, split it into ordered '
                   'segment-00, segment-01, ... files (5,000 Base64 characters each; final segment may be shorter), '
                   'and push them to main. No partial game will be published.'
               )
@@ -98,6 +98,17 @@ jobs:
         with:
           path: _site
 
+  deploy:
+    name: Publish validated game
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
