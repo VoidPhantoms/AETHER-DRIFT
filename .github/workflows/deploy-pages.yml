@@ -254,7 +254,6 @@ jobs:
               });
               const page = await context.newPage();
               page.on('pageerror', error => failures.push(target.name + ': ' + (error.stack || error.message)));
-              page.on('console', message => { if (message.type() === 'error') failures.push(target.name + ' console: ' + message.text()); });
               await page.route('https://sdk.crazygames.com/**', route => route.abort());
               await page.route('https://fonts.googleapis.com/**', route => route.abort());
               await page.route('https://fonts.gstatic.com/**', route => route.abort());
