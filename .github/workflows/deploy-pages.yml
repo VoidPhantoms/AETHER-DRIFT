@@ -122,6 +122,35 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # AudioContext.resume() may remain pending until a trusted user gesture on mobile.
+          # Do not await audio unlock during boot; unlock it from the first real input instead.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('_site/src/main.mjs')
+          source = path.read_text()
+          old = "  await audio.unlock().catch(() => false);"
+          replacement = """  // Audio autoplay policy must never block the initial game screen.
+            const unlockAudio = () => {
+              void audio.unlock().then((ok) => {
+                if (ok !== false) {
+                  window.removeEventListener('pointerdown', unlockAudio);
+                  window.removeEventListener('keydown', unlockAudio);
+                }
+              }).catch(() => {});
+            };
+            window.addEventListener('pointerdown', unlockAudio, { passive: true });
+            window.addEventListener('keydown', unlockAudio);"""
+          if source.count(old) != 1:
+              raise SystemExit('Expected exactly one boot-blocking audio.unlock() call in src/main.mjs')
+          source = source.replace(old, replacement, 1)
+          if 'await audio.unlock()' in source or 'pointerdown\', unlockAudio' not in source:
+              raise SystemExit('Mobile audio startup patch did not apply correctly')
+          path.write_text(source)
+          print('Mobile startup patch applied: audio unlock now waits for user input, not initial boot.')
+          PY
+          grep -q "pointerdown', unlockAudio" _site/src/main.mjs
+          ! grep -q 'await audio.unlock()' _site/src/main.mjs
+
           npm install --no-save --no-package-lock esbuild@0.25.0 three@0.187.0 @dimforge/rapier3d-compat@0.21.0
           ./node_modules/.bin/esbuild _site/src/main.mjs --bundle --format=esm --platform=browser --target=es2022 --minify --legal-comments=none --outfile=_site/src/app.bundle.js --loader:.wasm=file --asset-names=assets/[name]-[hash]
           python3 - <<'PY'
