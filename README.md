@@ -28,26 +28,27 @@ The CrazyGames SDK v3 is initialized before platform APIs are used. Progress Sav
 
 ## GitHub Pages
 
-The deployment workflow extracts the source archive into a Pages artifact and deploys it from GitHub Actions. The published game will be available at:
+Every push to `main` runs `.github/workflows/deploy-pages.yml`. The workflow reconstructs the game from the 15 ordered `AETHER-DRIFT-DEPLOY.zip.b64.segment-00` through `segment-14` files, validates Base64, ZIP CRCs, required game files, safe archive paths and the GLB signature, then publishes the extracted site with GitHub Pages.
+
+After a successful Actions deployment, the game URL is:
 
 https://voidphantoms.github.io/AETHER-DRIFT/
 
-The first Pages deployment may take a few minutes after the workflow is enabled. Check the Actions tab for the deployment run and its URL.
+Monitor the **Actions** tab for the deployment run and the `github-pages` environment URL.
 
-## Source package
-
-The deployable web project is stored in split base64 archive parts in this repository because the GitHub connector's repository file upload accepts UTF-8 text files. The Actions workflow reconstructs and extracts the archive before publishing.
-
-To reconstruct it manually:
+## Source package reconstruction
 
 ```bash
-cat AETHER-DRIFT-DEPLOY.zip.b64.part-* | base64 -d > AETHER-DRIFT-DEPLOY.zip
-unzip AETHER-DRIFT-DEPLOY.zip -d .
+cat AETHER-DRIFT-DEPLOY.zip.b64.segment-* | base64 --decode > AETHER-DRIFT-DEPLOY.zip
+unzip -t AETHER-DRIFT-DEPLOY.zip
+unzip -o AETHER-DRIFT-DEPLOY.zip -d .
 ```
+
+The older `.part-*` files are incomplete staging fragments; do not use them for deployment.
 
 ## Verification
 
-The project has syntax, HTML/CSS structure, asset-reference, GLB structure and mocked physics-contract tests in the source package. Live browser, device gyro, CrazyGames Preview and live Rapier WASM tests must be run in a real browser before public release.
+The deployment workflow performs archive integrity checks and verifies the required entry point, main module and GLB vehicle model before publishing. Live browser gameplay, device gyro, CrazyGames Preview and real Rapier WASM behavior must still be verified in supported browsers/devices before public release.
 
 ## License and third-party dependencies
 

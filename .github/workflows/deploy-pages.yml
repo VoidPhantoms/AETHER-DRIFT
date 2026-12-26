@@ -24,18 +24,52 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Prepare game site
+      - name: Validate and prepare game site
         shell: bash
         run: |
           set -euo pipefail
-          cat AETHER-DRIFT-DEPLOY.zip.b64.part-* | base64 --decode > /tmp/aether-drift.zip
-          mkdir -p _site
-          unzip -q /tmp/aether-drift.zip -d _site
+          shopt -s nullglob
+          segments=(AETHER-DRIFT-DEPLOY.zip.b64.segment-*)
+          if [[ ${#segments[@]} -ne 15 ]]; then
+            echo "Expected 15 archive segments; found ${#segments[@]}" >&2
+            exit 1
+          fi
+          for i in "${!segments[@]}"; do
+            expected="AETHER-DRIFT-DEPLOY.zip.b64.segment-$(printf '%02d' "$i")"
+            [[ "${segments[$i]}" == "$expected" ]] || { echo "Missing or misordered segment: $expected" >&2; exit 1; }
+            [[ "$(wc -c < "${segments[$i]}")" -eq 5000 ]] || { echo "Unexpected segment size: ${segments[$i]}" >&2; exit 1; }
+          done
+          cat "${segments[@]}" > /tmp/aether-drift.zip.b64
+          base64 --decode /tmp/aether-drift.zip.b64 > /tmp/aether-drift.zip
+          python3 - <<'PY'
+          from pathlib import PurePosixPath
+          from zipfile import ZipFile
+
+          archive = '/tmp/aether-drift.zip'
+          required = {'index.html', 'src/main.mjs', 'assets/models/aether_gt_rs.glb'}
+          with ZipFile(archive) as zf:
+              bad = zf.testzip()
+              if bad:
+                  raise SystemExit(f'ZIP CRC failure in: {bad}')
+              names = set()
+              for info in zf.infolist():
+                  path = PurePosixPath(info.filename)
+                  if path.is_absolute() or '..' in path.parts or '\\' in info.filename:
+                      raise SystemExit(f'Unsafe ZIP path: {info.filename}')
+                  names.add(info.filename)
+              missing = sorted(required - names)
+              if missing:
+                  raise SystemExit(f'Missing required game files: {missing}')
+              glb = zf.read('assets/models/aether_gt_rs.glb')
+              if len(glb) < 12 or glb[:4] != b'glTF':
+                  raise SystemExit('Vehicle model is not a valid GLB header')
+              zf.extractall('_site')
+          print(f'Archive validated; extracted {sum(1 for p in __import__("pathlib").Path("_site").rglob("*") if p.is_file())} files')
+          PY
           touch _site/.nojekyll
-          test -f _site/index.html
-          test -f _site/src/main.mjs
-          test -f _site/assets/models/aether_gt_rs.glb
-          echo "Prepared $(find _site -type f | wc -l) deployable files"
+          test -s _site/index.html
+          test -s _site/src/main.mjs
+          test -s _site/assets/models/aether_gt_rs.glb
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
