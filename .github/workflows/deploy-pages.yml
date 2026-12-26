@@ -99,6 +99,30 @@ jobs:
           import re
 
           roots = [Path('_site/src')]
+          def show(path, start, end):
+              p = Path(path)
+              lines = p.read_text(errors='replace').splitlines()
+              print(f"\\n===== {path}:{start}-{min(end,len(lines))} =====")
+              for i in range(start-1, min(end, len(lines))):
+                  print(f"{i+1:04d}: {lines[i][:360]}")
+          
+          show('_site/src/main.mjs', 1, 40)
+          show('_site/src/main.mjs', 205, 245)
+          show('_site/src/main.mjs', 430, 482)
+          show('_site/src/scene.mjs', 1, 92)
+          show('_site/src/scene.mjs', 150, 175)
+          show('_site/src/scene.mjs', 770, 786)
+          show('_site/index.html', 1, 160)
+          css = Path('_site/styles.css').read_text(errors='replace').splitlines()
+          terms_css = re.compile(r'loading|home|\\[hidden\\]|visibility|display:\\s*none|z-index', re.I)
+          hits_css = [i for i,line in enumerate(css) if terms_css.search(line)]
+          print(f"\\n===== styles.css visibility rules ({len(hits_css)} hits) =====")
+          emitted = set()
+          for i in hits_css:
+              for n in range(max(0,i-2),min(len(css),i+4)):
+                  if n not in emitted:
+                      print(f"{n+1:04d}: {css[n][:360]}")
+                      emitted.add(n)
           terms = re.compile(r'CALIBRAT|LIGHTING|REFLECT|PMREM|CubeCamera|WebGLRenderer|envMap|toneMapping|shadowMap|compileAsync|\.compile\(|\.render\(', re.I)
           for root in roots:
               for path in sorted(root.glob('*.mjs')):
