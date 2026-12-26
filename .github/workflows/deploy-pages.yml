@@ -1,0 +1,50 @@
+name: Deploy AETHER / DRIFT to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Prepare game site
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat AETHER-DRIFT-DEPLOY.zip.b64.part-* | base64 --decode > /tmp/aether-drift.zip
+          mkdir -p _site
+          unzip -q /tmp/aether-drift.zip -d _site
+          touch _site/.nojekyll
+          test -f _site/index.html
+          test -f _site/src/main.mjs
+          test -f _site/assets/models/aether_gt_rs.glb
+          echo "Prepared $(find _site -type f | wc -l) deployable files"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
