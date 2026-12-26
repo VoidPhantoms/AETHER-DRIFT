@@ -90,56 +90,6 @@ jobs:
           test -s _site/src/main.mjs
           test -s _site/assets/models/aether_gt_rs.glb
 
-      - name: Audit graphics startup stage
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          roots = [Path('_site/src')]
-          def show(path, start, end):
-              p = Path(path)
-              lines = p.read_text(errors='replace').splitlines()
-              print(f"\\n===== {path}:{start}-{min(end,len(lines))} =====")
-              for i in range(start-1, min(end, len(lines))):
-                  print(f"{i+1:04d}: {lines[i][:360]}")
-          
-          show('_site/src/main.mjs', 1, 40)
-          show('_site/src/main.mjs', 205, 245)
-          show('_site/src/main.mjs', 430, 482)
-          show('_site/src/scene.mjs', 1, 92)
-          show('_site/src/scene.mjs', 150, 175)
-          show('_site/src/scene.mjs', 770, 786)
-          show('_site/index.html', 1, 160)
-          css = Path('_site/styles.css').read_text(errors='replace').splitlines()
-          terms_css = re.compile(r'loading|home|\\[hidden\\]|visibility|display:\\s*none|z-index', re.I)
-          hits_css = [i for i,line in enumerate(css) if terms_css.search(line)]
-          print(f"\\n===== styles.css visibility rules ({len(hits_css)} hits) =====")
-          emitted = set()
-          for i in hits_css:
-              for n in range(max(0,i-2),min(len(css),i+4)):
-                  if n not in emitted:
-                      print(f"{n+1:04d}: {css[n][:360]}")
-                      emitted.add(n)
-          terms = re.compile(r'CALIBRAT|LIGHTING|REFLECT|PMREM|CubeCamera|WebGLRenderer|envMap|toneMapping|shadowMap|compileAsync|\.compile\(|\.render\(', re.I)
-          for root in roots:
-              for path in sorted(root.glob('*.mjs')):
-                  lines = path.read_text(errors='replace').splitlines()
-                  hits = [i for i, line in enumerate(lines) if terms.search(line)]
-                  if not hits:
-                      continue
-                  print(f'\\n===== {path} ({len(lines)} lines; {len(hits)} graphics/startup hits) =====')
-                  emitted = set()
-                  for i in hits:
-                      lo, hi = max(0, i-4), min(len(lines), i+6)
-                      for n in range(lo, hi):
-                          if n not in emitted:
-                              print(f'{n+1:04d}: {lines[n][:300]}')
-                              emitted.add(n)
-          PY
-
       # Bundle Three.js and Rapier locally. This avoids runtime CDN/import-map
       # failures on mobile networks and makes the published game self-contained.
       - name: Bundle browser engine and physics locally
@@ -175,7 +125,20 @@ jobs:
           grep -q "pointerdown', unlockAudio" _site/src/main.mjs
           ! grep -q 'await audio.unlock()' _site/src/main.mjs
 
-          npm install --no-save --no-package-lock esbuild@0.25.0 three@0.187.0 @dimforge/rapier3d-compat@0.21.0
+          # Enforce the HTML hidden state after all component display declarations.
+          python3 - <<'PY'
+          from pathlib import Path
+          css_path = Path('_site/styles.css')
+          css = css_path.read_text()
+          rule = '\n/* Preserve native hidden semantics for all app panels. */\n#app [hidden] { display: none !important; }\n'
+          if '#app [hidden]' not in css:
+              css = css.rstrip() + rule
+          if '#app [hidden]' not in css or 'display: none !important' not in css:
+              raise SystemExit('Hidden-state CSS guard was not applied')
+          css_path.write_text(css)
+          print('Hidden-state guard applied: [hidden] wins over flex/grid component rules.')
+          PY
+          npm install --no-save --no-package-lock esbuild@0.25.0 three@0.187.0 @dimforge/rapier3d-compat@0.21.0 playwright@1.66.1
           ./node_modules/.bin/esbuild _site/src/main.mjs --bundle --format=esm --platform=browser --target=es2022 --minify --legal-comments=none --outfile=_site/src/app.bundle.js --loader:.wasm=file --asset-names=assets/[name]-[hash]
           python3 - <<'PY'
           from pathlib import Path
@@ -224,6 +187,87 @@ jobs:
           node --input-type=module --check < _site/src/app.bundle.js
           echo "Bundled game entry syntax: valid; $(wc -c < _site/src/app.bundle.js) bytes"
 
+      - name: Test tablet startup and race transition in Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx playwright install --with-deps chromium
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory _site >/tmp/aether-http.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then break; fi
+            if (( attempt == 20 )); then cat /tmp/aether-http.log; exit 1; fi
+            sleep 1
+          done
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+
+          const browser = await chromium.launch({
+            headless: true,
+            args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-webgl', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+          });
+          const failures = [];
+          const viewports = [
+            { name: 'tablet-portrait', width: 800, height: 1280 },
+            { name: 'tablet-landscape', width: 1280, height: 800 }
+          ];
+
+          try {
+            for (const target of viewports) {
+              const context = await browser.newContext({
+                viewport: { width: target.width, height: target.height },
+                deviceScaleFactor: 1.25,
+                isMobile: true,
+                hasTouch: true,
+                userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-X236B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/161.0.0.0 Safari/537.36'
+              });
+              const page = await context.newPage();
+              page.on('pageerror', error => failures.push(target.name + ': ' + (error.stack || error.message)));
+              await page.route('https://sdk.crazygames.com/**', route => route.abort());
+              await page.route('https://fonts.googleapis.com/**', route => route.abort());
+              await page.route('https://fonts.gstatic.com/**', route => route.abort());
+              await page.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded', timeout: 45000 });
+              await page.waitForFunction(() => {
+                const loader = document.querySelector('#loadingScreen');
+                const home = document.querySelector('#homeScreen');
+                const start = document.querySelector('#startBtn');
+                return !!loader && !!home && !!start && loader.hidden === true &&
+                  getComputedStyle(loader).display === 'none' && home.hidden === false &&
+                  getComputedStyle(home).display !== 'none' && start.getClientRects().length > 0;
+              }, null, { timeout: 60000 });
+              const renderState = await page.locator('#world').evaluate(canvas => {
+                const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+                return { width: canvas.width, height: canvas.height, webgl: !!gl,
+                  version: gl ? gl.getParameter(gl.VERSION) : null, contextLost: gl ? gl.isContextLost() : true };
+              });
+              if (!renderState.webgl || renderState.contextLost || renderState.width < 300 || renderState.height < 300) {
+                throw new Error(target.name + ': invalid WebGL canvas state ' + JSON.stringify(renderState));
+              }
+              console.log('PASS ' + target.name + ': loader hidden, hangar visible, WebGL ' + renderState.version + ', canvas ' + renderState.width + 'x' + renderState.height);
+
+              if (target.name === 'tablet-portrait') {
+                await page.locator('#startBtn').click({ timeout: 10000 });
+                await page.waitForFunction(() => {
+                  const loader = document.querySelector('#loadingScreen');
+                  const home = document.querySelector('#homeScreen');
+                  const hud = document.querySelector('#raceHud');
+                  return !!loader && !!home && !!hud && loader.hidden === true &&
+                    getComputedStyle(loader).display === 'none' && home.hidden === true &&
+                    getComputedStyle(home).display === 'none' && hud.hidden === false &&
+                    getComputedStyle(hud).display !== 'none';
+                }, null, { timeout: 60000 });
+                console.log('PASS tablet-portrait: START RACE hides hangar and reveals race HUD.');
+              }
+              await context.close();
+            }
+            if (failures.length) throw new Error(failures.join('\n'));
+          } finally {
+            await browser.close();
+          }
+          JS
+
+      - name: Configure GitHub Pages
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
@@ -264,8 +308,8 @@ jobs:
             fi
             sleep 5
           done
-          grep -Fq 'src/app.bundle.js' /tmp/aether-live-index.html
-          curl --fail --silent --show-error "${base}/src/app.bundle.js" -o /tmp/aether-live-bundle.js
+          grep -Fq 'src/app.bundle.js?v=' /tmp/aether-live-index.html
+          curl --fail --silent --show-error "${base}/src/app.bundle.js?v=${GITHUB_SHA}" -o /tmp/aether-live-bundle.js
           node --input-type=module --check < /tmp/aether-live-bundle.js
           curl --fail --silent --show-error "${base}/assets/models/aether_gt_rs.glb" -o /tmp/aether-live-car.glb
           python3 - <<'PY'
