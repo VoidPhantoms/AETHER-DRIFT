@@ -143,7 +143,7 @@ jobs:
           if source.count(old) != 1:
               raise SystemExit('Expected exactly one boot-blocking audio.unlock() call in src/main.mjs')
           source = source.replace(old, replacement, 1)
-          if 'await audio.unlock()' in source or 'pointerdown\', unlockAudio' not in source:
+          if old in source or source.count('const unlockAudio = () =>') != 1 or "window.addEventListener('pointerdown', unlockAudio" not in source:
               raise SystemExit('Mobile audio startup patch did not apply correctly')
           path.write_text(source)
           print('Mobile startup patch applied: audio unlock now waits for user input, not initial boot.')
