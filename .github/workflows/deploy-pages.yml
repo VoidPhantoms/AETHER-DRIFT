@@ -121,6 +121,12 @@ jobs:
               raise SystemExit('Expected exactly one race-start audio unlock wait in src/main.mjs')
           source = source.replace(old, replacement, 1)
           source = source.replace(old_race, "    audio.setRunning(true);\n    void audio.unlock().catch(() => false);", 1)
+          race_toast = "showToast('3D systems could not initialize. Check the network connection.');"
+          if source.count(race_toast) != 1:
+              raise SystemExit('Expected exactly one generic race initialization toast')
+          source = source.replace(race_toast, "showToast('3D INIT FAILED: ' + String(error?.message || error).slice(0, 110), 10000);", 1)
+          if '3D INIT FAILED:' not in source:
+              raise SystemExit('Race initialization diagnostics were not installed')
           if 'await audio.unlock' in source or source.count('const unlockAudio = () =>') != 1 or "window.addEventListener('pointerdown', unlockAudio" not in source:
               raise SystemExit('Non-blocking audio startup patch did not apply correctly')
           path.write_text(source)
@@ -228,6 +234,7 @@ jobs:
               });
               const page = await context.newPage();
               page.on('pageerror', error => failures.push(target.name + ': ' + (error.stack || error.message)));
+              page.on('console', message => { if (message.type() === 'error') failures.push(target.name + ' console: ' + message.text()); });
               await page.route('https://sdk.crazygames.com/**', route => route.abort());
               await page.route('https://fonts.googleapis.com/**', route => route.abort());
               await page.route('https://fonts.gstatic.com/**', route => route.abort());
