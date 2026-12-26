@@ -163,3 +163,32 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Verify published page and required assets
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="${PAGE_URL%/}"
+          for attempt in {1..12}; do
+            if curl --fail --silent --show-error "${base}/" -o /tmp/aether-live-index.html; then
+              break
+            fi
+            if (( attempt == 12 )); then
+              echo "Published page did not become reachable after 12 attempts." >&2
+              exit 1
+            fi
+            sleep 5
+          done
+          grep -Fq 'src/app.bundle.js' /tmp/aether-live-index.html
+          curl --fail --silent --show-error "${base}/src/app.bundle.js" -o /tmp/aether-live-bundle.js
+          node --input-type=module --check < /tmp/aether-live-bundle.js
+          curl --fail --silent --show-error "${base}/assets/models/aether_gt_rs.glb" -o /tmp/aether-live-car.glb
+          python3 - <<'PY'
+          from pathlib import Path
+          car = Path('/tmp/aether-live-car.glb').read_bytes()
+          if len(car) < 12 or car[:4] != b'glTF':
+              raise SystemExit('Published vehicle model is missing or invalid')
+          print(f'Live HTTP verification passed: HTML, JS bundle, and GLB ({len(car):,} bytes)')
+          PY
