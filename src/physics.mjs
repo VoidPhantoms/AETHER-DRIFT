@@ -226,14 +226,11 @@ export class VehiclePhysics {
       return;
     }
 
-    // Preserve collision-induced lateral displacement, but keep it inside the rails.
-    const dx = position.x - frame.center;
-    const dz = position.z - frame.z;
-    this.laneOffset = clamp(
-      dx * frame.sideX + dz * frame.sideZ,
-      -this.maxLaneOffset,
-      this.maxLaneOffset
-    );
+    // Lane position is authoritative track-space state. Do not project the
+    // solver's post-step world position back to lane space here: the solver has
+    // already advanced along -Z while race distance is advanced later in step().
+    // Treating that expected forward displacement as a lane change erases steering.
+    this.laneOffset = clamp(this.laneOffset, -this.maxLaneOffset, this.maxLaneOffset);
     const backwardSpeed = velocity.x * frame.forwardX + velocity.z * frame.forwardZ;
     if (backwardSpeed < -0.8) {
       // Reject true backward solver motion: stop this frame's progress, never reverse.
