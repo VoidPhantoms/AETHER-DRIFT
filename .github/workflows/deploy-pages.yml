@@ -151,6 +151,81 @@ jobs:
           test_path.write_text(test.replace(old_fake, 'set setIndexForwardAxis(axis) { this.forwardAxis = axis; }', 1))
           print('Rapier API fix applied: forward axis uses the supported property setter.')
           PY
+          # Correct the vehicle's steering convention and make mobile input resilient.
+          python3 - <<'PY'
+          from pathlib import Path
+          main = Path('_site/src/main.mjs')
+          source = main.read_text()
+          old = "  input.steer = clamp((Number(right) - Number(left)) + gyroSteer, -1, 1);"
+          new = """  // Rapier's positive wheel-steer angle turns a -Z-facing chassis left.
+            // Use one convention for keyboard, touch and gyro: left = +1, right = -1.
+            input.steer = clamp((Number(left) - Number(right)) + gyroSteer, -1, 1);"""
+          if source.count(old) != 1:
+              raise SystemExit('Expected one steering input mapping to correct.')
+          source = source.replace(old, new, 1)
+          old_keys = "  keys.add(key);\\n}\\nfunction onKeyUp(event) { keys.delete(event.key); }"
+          new_keys = "  keys.add(key.toLowerCase());\\n}\\nfunction onKeyUp(event) { keys.delete(event.key.toLowerCase()); }"
+          if source.count(old_keys) != 1:
+              raise SystemExit('Expected one keyboard key-state mapping to normalize.')
+          source = source.replace(old_keys, new_keys, 1)
+          old_touch = """function bindTouchControls() {
+            document.querySelectorAll('[data-control]').forEach((button) => {
+              const key = button.dataset.control;
+              const down = (event) => { event.preventDefault(); button.setPointerCapture?.(event.pointerId); touchState[key] = true; updateInput(); };
+              const up = (event) => { event.preventDefault(); touchState[key] = false; updateInput(); };
+              button.addEventListener('pointerdown', down);
+              for (const name of ['pointerup','pointercancel','lostpointercapture','pointerleave']) button.addEventListener(name, up);
+            });
+          }"""
+          new_touch = """function bindTouchControls() {
+            document.querySelectorAll('[data-control]').forEach((button) => {
+              const key = button.dataset.control;
+              // Capture each pointer independently: multi-touch must not release another finger.
+              const activePointers = new Set();
+              const down = (event) => {
+                event.preventDefault();
+                activePointers.add(event.pointerId);
+                try { button.setPointerCapture(event.pointerId); } catch { /* synthetic/unsupported pointer */ }
+                touchState[key] = true;
+                button.classList.add('pressed');
+                updateInput();
+              };
+              const up = (event) => {
+                event.preventDefault();
+                activePointers.delete(event.pointerId);
+                touchState[key] = activePointers.size > 0;
+                button.classList.toggle('pressed', touchState[key]);
+                updateInput();
+              };
+              button.addEventListener('pointerdown', down, { passive: false });
+              for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, up, { passive: false });
+              button.addEventListener('contextmenu', (event) => event.preventDefault());
+            });
+          }"""
+          if source.count(old_touch) != 1:
+              raise SystemExit('Expected original touch control handler exactly once.')
+          source = source.replace(old_touch, new_touch, 1)
+          if 'window.__AETHER_CONTROL_STATE' not in source:
+              source = source.replace('function bindTouchControls() {', "window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\\n\\nfunction bindTouchControls() {", 1)
+          if "document.addEventListener('visibilitychange'" not in source:
+              source = source.replace("  window.addEventListener('blur', () => { keys.clear(); resetInput(); });", "  window.addEventListener('blur', () => { keys.clear(); resetInput(); });\\n  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetInput(); } });", 1)
+          if 'window.__AETHER_CONTROL_STATE' not in source or 'pointerleave' in source:
+              raise SystemExit('Touch/keyboard control hardening did not apply correctly.')
+          main.write_text(source)
+
+          physics_path = Path('_site/src/physics.mjs')
+          physics = physics_path.read_text()
+          if 'this.steerFiltered = 0;' not in physics:
+              physics = physics.replace('    this.lastSpeed = 0;', '    this.lastSpeed = 0;\\n    this.steerFiltered = 0;', 1)
+          old_steer = '      const steerAngle = this.input.steer * this.preset.steering * clamp(24 / (speed + 8), 0.32, 1);'
+          new_steer = """      // Smooth steering at the fixed simulation rate; reduce lock progressively at speed.
+                this.steerFiltered += (this.input.steer - this.steerFiltered) * (1 - Math.exp(-14 * FIXED_DT));
+                const steerAngle = this.steerFiltered * this.preset.steering * clamp(32 / (speed + 18), 0.38, 1.1);"""
+          if physics.count(old_steer) != 1:
+              raise SystemExit('Expected one legacy steering response to replace.')
+          physics_path.write_text(physics.replace(old_steer, new_steer, 1))
+          print('Control upgrade applied: left/right signs unified, pointer capture fixed, steering smoothed.')
+          PY
           grep -Fq 'this.controller.setIndexForwardAxis = 2;' _site/src/physics.mjs
           ! grep -Fq 'this.controller.setIndexForwardAxis(2)' _site/src/physics.mjs
           node _site/tests/physics-contract.cjs
