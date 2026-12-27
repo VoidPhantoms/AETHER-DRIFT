@@ -141,6 +141,14 @@ class World {
   assert(Math.hypot(physics.body.linvel().x, physics.body.linvel().z) <= physics.preset.maxSpeed + 2.501,
     'runaway chassis velocity must be capped');
 
+  // An out-of-band safety-envelope check must remain pending until the next fixed step.
+  // Otherwise step() can clear the rejection, reapply throttle and advance distance.
+  const distanceBeforeDeferredConsume = physics.distance;
+  physics.setInput({ throttle: 1, brake: 0, steer: 0, drift: false });
+  physics.step(1 / 60);
+  assert.equal(physics.distance, distanceBeforeDeferredConsume,
+    'a pre-step backward impulse rejection must be consumed before throttle advances race progress');
+
   physics.speedMps = 20;
   physics.syncBodyToTrack();
   physics.setInput({ throttle: 1, brake: 0, steer: -1, drift: false });
