@@ -161,10 +161,12 @@ export class VehiclePhysics {
       y: 0.90,
       z: frame.z + this.laneOffset * frame.sideZ
     };
+    const velocityX = frame.forwardX * this.speedMps + frame.sideX * this.lateralSpeed;
+    const velocityZ = frame.forwardZ * this.speedMps + frame.sideZ * this.lateralSpeed;
     const velocity = {
-      x: frame.forwardX * this.speedMps + frame.sideX * this.lateralSpeed,
+      x: velocityX === 0 ? 0 : velocityX,
       y: 0,
-      z: frame.forwardZ * this.speedMps + frame.sideZ * this.lateralSpeed
+      z: velocityZ === 0 ? 0 : velocityZ
     };
     this.body.setTranslation(position, true);
     this.body.setRotation({
