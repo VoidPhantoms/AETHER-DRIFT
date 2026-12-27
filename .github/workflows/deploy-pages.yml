@@ -8,859 +8,159 @@ on:
 permissions:
   contents: read
 
-# Keep production deploys serialized; never cancel a deployment halfway through.
 concurrency:
-  group: github-pages
+  group: aether-drift-pages
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Validate and package game
+    name: Verify, browser-test and package
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       pages: read
     steps:
-      - name: Check out repository
+      - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Validate and prepare game site
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements-tools.txt
+
+      - name: Expand versioned source and test modules
         shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          segments=(AETHER-DRIFT-DEPLOY.zip.b64.segment-*)
-          if [[ ${#segments[@]} -eq 0 ]]; then
-            echo "No numbered source archive segments found. Upload the complete AETHER-DRIFT source archive first." >&2
-            exit 1
-          fi
-          for i in "${!segments[@]}"; do
-            expected="AETHER-DRIFT-DEPLOY.zip.b64.segment-$(printf '%02d' "$i")"
-            [[ "${segments[$i]}" == "$expected" ]] || { echo "Missing or misordered archive segment: $expected" >&2; exit 1; }
-            size="$(wc -c < "${segments[$i]}")"
-            if (( i < ${#segments[@]} - 1 )); then
-              [[ "$size" -eq 5000 ]] || { echo "Segment must be 5,000 characters: ${segments[$i]}" >&2; exit 1; }
-            else
-              (( size > 0 && size <= 5000 && size % 4 == 0 )) || { echo "Final segment must be 1-5,000 characters and end on a Base64 boundary: ${segments[$i]}" >&2; exit 1; }
-            fi
-          done
-          cat "${segments[@]}" > /tmp/aether-drift.zip.b64
-          base64 --decode /tmp/aether-drift.zip.b64 > /tmp/aether-drift.zip
-          python3 - <<'PY'
-          from pathlib import Path, PurePosixPath
-          from zipfile import BadZipFile, ZipFile
+          expand_source() {
+            local packed="$1"
+            local target="$2"
+            test -s "$packed"
+            mkdir -p "$(dirname "$target")"
+            base64 --decode "$packed" | gzip --decompress > "$target"
+            test -s "$target"
+          }
+          expand_source src/scene.mjs.gz.b64 src/scene.mjs
+          expand_source tests/browser-controls.mjs.gz.b64 tests/browser-controls.mjs
+          expand_source tests/physics-contract.cjs.gz.b64 tests/physics-contract.cjs
+          expand_source tests/verify-project.cjs.gz.b64 tests/verify-project.cjs
+          expand_source tests/verify-assets.py.gz.b64 tests/verify-assets.py
+          expand_source tools/build_hypercar.py.gz.b64 tools/build_hypercar.py
+          expand_source tools/blender_studio.py.gz.b64 tools/blender_studio.py
 
-          archive = '/tmp/aether-drift.zip'
-          try:
-              zf = ZipFile(archive)
-          except BadZipFile:
-              size = Path(archive).stat().st_size
-              raise SystemExit(
-                  'Deployment blocked: the uploaded source archive is incomplete or invalid. '
-                  f'GitHub reconstructed {size:,} bytes, but the ZIP central directory is missing. '
-                  'Upload the complete AETHER-DRIFT source archive, split it into ordered '
-                  'segment-00, segment-01, ... files (5,000 Base64 characters each; final segment may be shorter), '
-                  'and push them to main. No partial game will be published.'
-              )
+      - name: Install pinned Python build tools and generate vehicle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check -r requirements-tools.txt
+          python -m py_compile tools/build_hypercar.py tools/prepare_assets.py tools/blender_studio.py tests/verify-assets.py
+          python tools/build_hypercar.py
+          test -s assets/models/aether_gt_rs.glb
+          python tools/prepare_assets.py
 
-          with zf:
-              bad = zf.testzip()
-              if bad:
-                  raise SystemExit(f'ZIP CRC failure in: {bad}')
-              names = set()
-              for info in zf.infolist():
-                  path = PurePosixPath(info.filename)
-                  if path.is_absolute() or '..' in path.parts or '\\' in info.filename:
-                      raise SystemExit(f'Unsafe ZIP path: {info.filename}')
-                  names.add(info.filename)
-              required = {'index.html', 'src/main.mjs', 'assets/models/aether_gt_rs.glb'}
-              missing = sorted(required - names)
-              if missing:
-                  raise SystemExit(f'Missing required game files: {missing}')
-              glb = zf.read('assets/models/aether_gt_rs.glb')
-              if len(glb) < 12 or glb[:4] != b'glTF':
-                  raise SystemExit('Vehicle model is not a valid GLB header')
-              zf.extractall('_site')
+      - name: Install pinned JavaScript build and test tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock --no-audit --no-fund \
+            esbuild@0.25.0 \
+            three@0.187.0 \
+            @dimforge/rapier3d-compat@0.21.0 \
+            playwright@1.66.1
 
-          count = sum(1 for p in Path('_site').rglob('*') if p.is_file())
-          print(f'Archive validated; extracted {count} files')
-          PY
+      - name: Verify source, physics contract and assets
+        run: npm run verify
+
+      - name: Prepare standalone GitHub Pages site
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf _site
+          mkdir -p _site/src _site/assets
+          cp index.html styles.css _site/
+          cp -R src/. _site/src/
+          rm -f _site/src/scene.mjs.gz.b64
+          cp -R assets/. _site/assets/
           touch _site/.nojekyll
           test -s _site/index.html
           test -s _site/src/main.mjs
+          test -s _site/src/physics.mjs
           test -s _site/assets/models/aether_gt_rs.glb
 
-      # Bundle Three.js and Rapier locally. This avoids runtime CDN/import-map
-      # failures on mobile networks and makes the published game self-contained.
-      - name: Bundle browser engine and physics locally
+      - name: Bundle pinned engines for the published runtime
         shell: bash
         run: |
           set -euo pipefail
-          # AudioContext.resume() may remain pending until a trusted user gesture on mobile.
-          # Do not await audio unlock during boot; unlock it from the first real input instead.
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path('_site/src/main.mjs')
-          source = path.read_text()
-          old = "  await audio.unlock().catch(() => false);"
-          replacement = """  // Audio autoplay policy must never block the initial game screen.
-            const unlockAudio = () => {
-              void audio.unlock().then((ok) => {
-                if (ok !== false) {
-                  window.removeEventListener('pointerdown', unlockAudio);
-                  window.removeEventListener('keydown', unlockAudio);
-                }
-              }).catch(() => {});
-            };
-            window.addEventListener('pointerdown', unlockAudio, { passive: true });
-            window.addEventListener('keydown', unlockAudio);"""
-          old_race = "    audio.setRunning(true); await audio.unlock();"
-          if source.count(old) != 1:
-              raise SystemExit('Expected exactly one boot-blocking audio.unlock() call in src/main.mjs')
-          if source.count(old_race) != 1:
-              raise SystemExit('Expected exactly one race-start audio unlock wait in src/main.mjs')
-          source = source.replace(old, replacement, 1)
-          source = source.replace(old_race, "    audio.setRunning(true);\n    void audio.unlock().catch(() => false);", 1)
-          if 'await audio.unlock' in source:
-              raise SystemExit('Audio unlock must not block boot or race start')
-          if 'await audio.unlock' in source or source.count('const unlockAudio = () =>') != 1 or "window.addEventListener('pointerdown', unlockAudio" not in source:
-              raise SystemExit('Non-blocking audio startup patch did not apply correctly')
-          path.write_text(source)
-          print('Mobile startup patch applied: audio unlock now waits for user input, not initial boot.')
-          PY
-          grep -q "pointerdown', unlockAudio" _site/src/main.mjs
-          ! grep -q 'await audio.unlock()' _site/src/main.mjs
+          ./node_modules/.bin/esbuild _site/src/main.mjs \
+            --bundle --format=esm --platform=browser --target=es2022 \
+            --minify --legal-comments=none \
+            --outfile=_site/src/app.bundle.js \
+            --loader:.wasm=file --asset-names=assets/[name]-[hash]
 
-          # Rapier exposes setIndexForwardAxis as a property setter, not a callable method.
-          python3 - <<'PY'
-          from pathlib import Path
-          physics_path = Path('_site/src/physics.mjs')
-          physics = physics_path.read_text()
-          old_axis = 'this.controller.setIndexForwardAxis(2);'
-          if physics.count(old_axis) != 1:
-              raise SystemExit('Expected one Rapier forward-axis API call in src/physics.mjs')
-          physics = physics.replace(old_axis, 'this.controller.setIndexForwardAxis = 2;', 1)
-          if old_axis in physics or 'this.controller.setIndexForwardAxis = 2;' not in physics:
-              raise SystemExit('Rapier forward-axis setter migration failed')
-          physics_path.write_text(physics)
-          test_path = Path('_site/tests/physics-contract.cjs')
-          test = test_path.read_text()
-          old_fake = 'setIndexForwardAxis(axis) { this.forwardAxis = axis; }'
-          if test.count(old_fake) != 1:
-              raise SystemExit('Physics contract mock does not match the expected Rapier accessor')
-          test = test.replace(old_fake, 'set setIndexForwardAxis(axis) { this.forwardAxis = axis; }', 1)
-          old_drive = 'const drive = Math.max(0, -(this.engine.reduce((a, b) => a + (b || 0), 0) / 4));'
-          new_drive = 'const drive = Math.max(0, this.engine.reduce((a, b) => a + (b || 0), 0) / 4);'
-          if test.count(old_drive) != 1:
-              raise SystemExit('Physics contract fake has an unexpected forward-drive sign.')
-          test = test.replace(old_drive, new_drive, 1)
-          old_world_count = "  assert.equal(physics.world.colliders.length, 380, 'ground, 126 road strips, edge barriers and chassis collider must be present');"
-          new_world_count = "  assert.equal(physics.world.colliders.length, 380, 'ground, 126 curved road strips, 252 edge rails and chassis collider must be present');"
-          if test.count(old_world_count) != 1:
-              raise SystemExit('Physics collider-count contract does not match expected baseline.')
-          test = test.replace(old_world_count, new_world_count, 1)
-          old_restitution_method = '  setRestitution(value) { this.settings.restitution = value; return this; }'
-          new_restitution_method = old_restitution_method + chr(10) + '  setSolverGroups(value) { this.settings.solverGroups = value; return this; }'
-          if test.count(old_restitution_method) != 1:
-              raise SystemExit('Physics test descriptor is missing solver-group support.')
-          test = test.replace(old_restitution_method, new_restitution_method, 1)
-          solver_asserts = "  assert.equal(physics.world.colliders[0].desc.settings.solverGroups, 0x00020002, 'ground solver filter must exclude chassis contact solving while preserving ray queries');" + chr(10)
-          solver_asserts += "  const roadColliders = physics.world.colliders.filter(c => c.desc.dimensions?.[0] === 13.5 && c.desc.dimensions?.[1] === 0.09 && c.desc.dimensions?.[2] === 9.35);" + chr(10)
-          solver_asserts += "  assert.equal(roadColliders.length, 126, 'all curved road strips must remain for the wheel raycasts');" + chr(10)
-          solver_asserts += "  assert(roadColliders.every(c => c.desc.settings.solverGroups === 0x00020002), 'all road strips must skip chassis contact solving');" + chr(10)
-          solver_asserts += "  assert.deepEqual(physics.world.colliders.at(-1).desc.dimensions, [1.03, 0.62, 2.12], 'player chassis hitbox remains full-size');" + chr(10)
-          solver_asserts += "  assert.equal(physics.world.colliders.at(-1).desc.settings.solverGroups, 0x0001FFFD, 'chassis solver filter must still allow barrier and opponent contacts');"
-          test = test.replace(new_world_count, new_world_count + chr(10) + solver_asserts, 1)
-          edge_assert = "  assert.equal(physics.world.colliders[0].desc.dimensions[0], 22, 'ground support must be constrained so the car can leave the course');"
-          seam_assert = edge_assert + chr(10) + "  assert.equal(physics.world.colliders.filter(c => c.desc.dimensions?.[0] === 13.5 && c.desc.dimensions?.[1] === 0.09 && c.desc.dimensions?.[2] === 9.35).length, 126, 'curved road strips must remain present and overlapping');" + chr(10) + "  assert.equal(physics.world.colliders.filter(c => c.desc.dimensions?.[0] === 0.22 && c.desc.dimensions?.[1] === 0.54 && c.desc.dimensions?.[2] === 9.5).length, 252, 'all 126 track sections must retain paired solid edge barriers');" + chr(10) + "  assert.deepEqual(physics.world.colliders[physics.world.colliders.length - 1].desc.dimensions, [1.03, 0.62, 2.12], 'player chassis collision shape must remain full-size');"
-          if test.count(edge_assert) != 1:
-              raise SystemExit('Ground collider assertion point missing.')
-          test = test.replace(edge_assert, seam_assert, 1)
-          finite_force = "  assert(physics.controller.engine.every(Number.isFinite), 'wheel engine forces must remain finite');"
-          positive_force = finite_force + chr(10) + "  assert(physics.controller.engine.every(v => v > 0), 'forward throttle must apply positive wheel force');"
-          if test.count(finite_force) != 1:
-              raise SystemExit('Physics contract engine-force assertion point missing.')
-          test = test.replace(finite_force, positive_force, 1)
-          distance_check = "  assert(physics.snapshot().distance > 0, 'distance should accumulate from physical speed');"
-          if test.count(distance_check) != 1:
-              raise SystemExit('Physics contract distance assertion point missing.')
-          test = test.replace(distance_check, distance_check + chr(10) + "  assert(physics.snapshot().position.z < 0 && physics.snapshot().progressSpeed > 0, 'positive throttle must move forward down the -Z track');", 1)
-          test_path.write_text(test)
-          print('Rapier API fix applied: forward axis uses the supported property setter.')
-          PY
-          # Correct the vehicle's steering convention and make mobile input resilient.
-          python3 - <<'PY'
-          from pathlib import Path
-          main = Path('_site/src/main.mjs')
-          source = main.read_text()
-          expected_steer = "  input.steer = clamp((Number(right) - Number(left)) + gyroSteer, -1, 1);"
-          if source.count(expected_steer) != 1:
-              raise SystemExit('Expected inverted steering mapping exactly once.')
-          source = source.replace(expected_steer, "  input.steer = clamp((Number(left) - Number(right)) - gyroSteer, -1, 1);", 1)
-          old_keys = "  keys.add(key);\n}\nfunction onKeyUp(event) { keys.delete(event.key); }"
-          new_keys = "  keys.add(key.toLowerCase());\n}\nfunction onKeyUp(event) { keys.delete(event.key.toLowerCase()); }"
-          if source.count(old_keys) != 1:
-              raise SystemExit('Expected one keyboard key-state mapping to normalize.')
-          source = source.replace(old_keys, new_keys, 1)
-          if 'gyroValue = clamp(-(event.gamma - gyroBias) / 28, -1, 1);' not in source:
-              source = source.replace('gyroValue = clamp((event.gamma - gyroBias) / 28, -1, 1);', 'gyroValue = clamp(-(event.gamma - gyroBias) / 28, -1, 1);', 1)
-          for old_key, new_key in [('ArrowLeft','arrowleft'),('ArrowRight','arrowright'),('ArrowUp','arrowup'),('ArrowDown','arrowdown')]:
-              source = source.replace("keys.has('" + old_key + "')", "keys.has('" + new_key + "')")
-          if any("keys.has('" + key + "')" in source for key in ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']):
-              raise SystemExit('Arrow key comparisons must use the normalized lowercase key names.')
-          import re
-          new_touch = """function bindTouchControls() {
-            document.querySelectorAll('[data-control]').forEach((button) => {
-              const key = button.dataset.control;
-              // Capture each pointer independently: multi-touch must not release another finger.
-              const activePointers = new Set();
-              const down = (event) => {
-                event.preventDefault();
-                activePointers.add(event.pointerId);
-                try { button.setPointerCapture(event.pointerId); } catch { /* synthetic/unsupported pointer */ }
-                touchState[key] = true;
-                button.classList.add('pressed');
-                updateInput();
-              };
-              const up = (event) => {
-                event.preventDefault();
-                activePointers.delete(event.pointerId);
-                touchState[key] = activePointers.size > 0;
-                button.classList.toggle('pressed', touchState[key]);
-                updateInput();
-              };
-              button.addEventListener('pointerdown', down, { passive: false });
-              for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, up, { passive: false });
-              button.addEventListener('contextmenu', (event) => event.preventDefault());
-            });
-          }"""
-          source, touch_count = re.subn(r"function bindTouchControls\(\) \{.*?\n\}", lambda _: new_touch, source, count=1, flags=re.S)
-          if touch_count != 1:
-              raise SystemExit('Expected one touch handler to harden.')
-          if 'window.__AETHER_CONTROL_STATE' not in source:
-              source = source.replace('function bindTouchControls() {', "window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\n\nfunction bindTouchControls() {", 1)
-          input_probe = 'window.__AETHER_E2E_INPUT_STATE = () => ({ ...input, ...touchState, physicsInput: physics?.input ? { ...physics.input } : null });'
-          if source.count(input_probe) == 0:
-              bind_marker = 'function bindTouchControls() {'
-              if source.count(bind_marker) != 1:
-                  raise SystemExit('Cannot insert input-state diagnostic probe.')
-              source = source.replace(bind_marker, input_probe + chr(10) + bind_marker, 1)
-          if source.count(input_probe) != 1:
-              raise SystemExit('Input-state diagnostic probe must exist exactly once.')
-          debug_probe = 'window.__AETHER_DEBUG_STATE = () => ({ mode, paused, finishing, raceClock, input: { ...input }, touch: { ...touchState }, physicsInput: physics?.input ? { ...physics.input } : null, vehicle: physics?.snapshot() || null, fixedStepCount: physics?.fixedStepCount ?? 0, mass: physics?.body?.mass?.() ?? null, suspension: physics?.controller ? Array.from({ length: physics.controller.numWheels() }, (_, i) => ({ force: physics.controller.wheelSuspensionForce(i), stiffness: physics.controller.wheelSuspensionStiffness(i), maxForce: physics.controller.wheelMaxSuspensionForce(i), length: physics.controller.wheelSuspensionLength(i), travel: physics.controller.wheelMaxSuspensionTravel(i) })) : [], rivals: raceRivals.map(r => ({ gap: r.gap, lane: r.lane, speed: r.speed })) });'
-          if debug_probe not in source:
-              source = source.replace(input_probe, input_probe + chr(10) + debug_probe, 1)
-          if source.count(debug_probe) != 1:
-              raise SystemExit('Race/physics diagnostic probe must exist exactly once.')
-          if 'window.__AETHER_VEHICLE_STATE' not in source:
-              control_probe = 'window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });'
-              if source.count(control_probe) != 1:
-                  raise SystemExit('Cannot install vehicle telemetry helper.')
-              source = source.replace(control_probe, control_probe + chr(10) + 'window.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;', 1)
-          if "document.addEventListener('visibilitychange'" not in source:
-              source = source.replace("  window.addEventListener('blur', () => { keys.clear(); resetInput(); });", "  window.addEventListener('blur', () => { keys.clear(); resetInput(); });\n  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetInput(); } });", 1)
-          frame_dt_old = '  const dt = clamp((now - lastFrame) / 1000, 0, 0.05);'
-          frame_dt_new = '  const dt = clamp((now - lastFrame) / 1000, 0, 1.0);'
-          if source.count(frame_dt_old) != 1:
-              raise SystemExit('Expected one render-frame delta clamp.')
-          source = source.replace(frame_dt_old, frame_dt_new, 1)
-          if 'window.__AETHER_CONTROL_STATE' not in source or 'pointerleave' in source:
-              raise SystemExit('Touch/keyboard control hardening did not apply correctly.')
-          main.write_text(source)
-
-          physics_path = Path('_site/src/physics.mjs')
-          physics = physics_path.read_text()
-          # Keep all road strips queryable by the wheel rays, but filter their chassis contact solver.
-          ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03), ground);"
-          solver_ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03).setSolverGroups(0x00020002), ground);"
-          if physics.count(ground_line) != 1:
-              raise SystemExit('Expected one continuous ground plane.')
-          physics = physics.replace(ground_line, solver_ground_line, 1)
-          road_line = "      this.world.createCollider(R.ColliderDesc.cuboid(roadHalfWidth, 0.09, 9.35).setFriction(1.6).setRestitution(0.02), floor);"
-          solver_road_line = "      this.world.createCollider(R.ColliderDesc.cuboid(roadHalfWidth, 0.09, 9.35).setFriction(1.6).setRestitution(0.02).setSolverGroups(0x00020002), floor);"
-          if physics.count(road_line) != 1:
-              raise SystemExit('Expected one curved road collider statement in the segment loop.')
-          physics = physics.replace(road_line, solver_road_line, 1)
-          old_chassis_solver = '        .setRestitution(0.045),'
-          new_chassis_solver = '        .setRestitution(0.045).setSolverGroups(0x0001FFFD),'
-          if physics.count(old_chassis_solver) != 1:
-              raise SystemExit('Expected one player chassis collider material chain.')
-          physics = physics.replace(old_chassis_solver, new_chassis_solver, 1)
-          # Preserve elapsed simulation time when expensive rendering drops frames.
-          old_frame_dt = '    const frameDt = clamp(dt, 0, 0.05);'
-          new_frame_dt = '    const frameDt = clamp(dt, 0, 1.0);'
-          old_accumulator = '    this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * 5);'
-          new_accumulator = '    this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * 60);'
-          if physics.count(old_frame_dt) != 1 or physics.count(old_accumulator) != 1:
-              raise SystemExit('Expected one fixed-step delta clamp and 5-step accumulator cap.')
-          physics = physics.replace(old_frame_dt, new_frame_dt, 1).replace(old_accumulator, new_accumulator, 1)
-          engine_lines = [line for line in physics.splitlines() if 'let engine =' in line]
-          if 'this.fixedStepCount = 0;' not in physics:
-              physics = physics.replace('    this.accumulator = 0;', '    this.accumulator = 0;' + chr(10) + '    this.fixedStepCount = 0;', 1)
-          if 'this.fixedStepCount += 1;' not in physics:
-              if physics.count('      this.world.step();') != 1:
-                  raise SystemExit('Expected exactly one Rapier world.step() call.')
-              physics = physics.replace('      this.world.step();', '      this.world.step();' + chr(10) + '      this.fixedStepCount += 1;', 1)
-          if len(engine_lines) != 1:
-              raise SystemExit(f'Expected exactly one wheel engine expression; found {len(engine_lines)}.')
-          engine_line = engine_lines[0]
-          engine_indent = engine_line[:engine_line.index('let engine =')]
-          physics = physics.replace(engine_line, engine_indent + 'let engine = this.input.throttle * Math.abs(this.preset.engine) * capBlend;', 1)
-          if 'let engine = this.input.throttle * Math.abs(this.preset.engine) * capBlend;' not in physics:
-              raise SystemExit('Could not enforce positive forward-drive force.')
-              raise SystemExit("Could not enforce positive forward-drive force.")
-          if 'this.steerFiltered = 0;' not in physics:
-              physics = physics.replace('    this.lastSpeed = 0;', '    this.lastSpeed = 0;\n    this.steerFiltered = 0;', 1)
-          old_steer = '      const steerAngle = this.input.steer * this.preset.steering * clamp(24 / (speed + 8), 0.32, 1);'
-          new_steer = """      // Smooth steering at the fixed simulation rate; reduce lock progressively at speed.
-                this.steerFiltered += (this.input.steer - this.steerFiltered) * (1 - Math.exp(-14 * FIXED_DT));
-                const steerAngle = this.steerFiltered * this.preset.steering * clamp(32 / (speed + 18), 0.38, 1.1);
-                this.lastEngineForce = engine;
-                this.lastBrakeForce = brakeForce;
-                this.lastSteerAngle = steerAngle;"""
-          if physics.count(old_steer) != 1:
-              raise SystemExit('Expected one legacy steering response to replace.')
-          physics_path.write_text(physics.replace(old_steer, new_steer, 1))
-          physics = physics_path.read_text()
-          if 'this.lastEngineForce = 0;' not in physics:
-              physics = physics.replace('    this.steerFiltered = 0;', '    this.steerFiltered = 0;\n    this.lastEngineForce = 0;\n    this.lastBrakeForce = 0;\n    this.lastSteerAngle = 0;', 1)
-          if 'engineForce: this.lastEngineForce' not in physics:
-              physics = physics.replace('      boost: this.boostPulse,', '      boost: this.boostPulse,\n      engineForce: this.lastEngineForce,\n      brakeForce: this.lastBrakeForce,\n      steerAngle: this.lastSteerAngle,', 1)
-          physics_path.write_text(physics)
-          print('Control upgrade applied: left/right signs unified, pointer capture fixed, steering smoothed.')
-          PY
-          # GitHub Edition: remove CrazyGames runtime integration and use local browser saves.
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          main_path = Path('_site/src/main.mjs')
-          source = main_path.read_text()
-          bridge_pattern = r"class CrazyGamesBridge \{.*?\nconst platform = new CrazyGamesBridge\(\);"
-          replacement = """class GitHubEditionBridge {
-            async init() {
-              el.platformLabel.textContent = 'GITHUB EDITION';
-              return true;
-            }
-            loadingStop() {}
-            gameplayStart() {}
-            gameplayStop() {}
-            async get(key) {
-              try { return localStorage.getItem(key); } catch { return null; }
-            }
-            async set(key, value) {
-              try { localStorage.setItem(key, value); return true; } catch { return false; }
-            }
-          }
-          const platform = new GitHubEditionBridge();"""
-          source, count = re.subn(bridge_pattern, lambda _: replacement, source, count=1, flags=re.S)
-          if count != 1 or 'class GitHubEditionBridge' not in source or 'new GitHubEditionBridge()' not in source:
-              raise SystemExit('Could not replace platform bridge with GitHub Edition storage.')
-          if 'CrazyGames' in source:
-              raise SystemExit('CrazyGames runtime code remains in GitHub Edition bundle source.')
-          main_path.write_text(source)
-
-          html_path = Path('_site/index.html')
-          html = html_path.read_text()
-          html, removed = re.subn(r'\s*<!-- Official CrazyGames SDK v3.*?-->\s*<script[^>]+sdk\.crazygames\.com[^>]*></script>', '', html, count=1, flags=re.S|re.I)
-          if removed == 0:
-              html, _ = re.subn(r'<script[^>]+sdk\.crazygames\.com[^>]*></script>', '', html, count=1, flags=re.I)
-          html = html.replace('3D SYSTEMS ONLINE', 'GITHUB EDITION')
-          if 'sdk.crazygames.com' in html:
-              raise SystemExit('CrazyGames SDK script remains in GitHub Edition HTML.')
-          html_path.write_text(html)
-          print('GitHub Edition installed: no CrazyGames SDK/runtime; localStorage save adapter active.')
-          PY
-
-          # Add scalable terrain and cloud volume silhouettes without expensive per-frame simulation.
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          path = Path('_site/src/scene.mjs')
-          source = path.read_text()
-          pattern = r"  createMountains\(\) \{.*?\n  \}\n\n  createForest\(\)"
-          replacement = """  createMountains() {
-              const T = this.T;
-              const group = new T.Group(); group.name = 'RIDGED_FRACTAL_TERRAIN';
-              const material = new T.MeshStandardMaterial({ color:0x71899a, roughness:.96, metalness:.025, vertexColors:true });
-              const ridge = (x,z) => {
-                let value=0, amplitude=1, norm=0, frequency=1;
-                for(let octave=0;octave<5;octave++){
-                  const n=Math.sin((x*.0107+z*.0023)*frequency+octave*1.73)*Math.cos((z*.0061-x*.0037)*frequency+octave*.91);
-                  const r=1-Math.abs(n); value+=r*r*amplitude; norm+=amplitude; amplitude*=.52; frequency*=2.03;
-                }
-                return value/norm;
-              };
-              for(const side of [-1,1]){
-                const geometry=new T.PlaneGeometry(230,2460,72,180), positions=geometry.attributes.position;
-                const colors=new Float32Array(positions.count*3), low=new T.Color(0x172c3b), high=new T.Color(0x8193a0), peak=new T.Color(0xd0d8dc), color=new T.Color();
-                for(let i=0;i<positions.count;i++){
-                  const x=positions.getX(i), z=positions.getY(i), h=ridge(x+side*37,z)*(24+Math.max(0,Math.abs(x)-28)*.26);
-                  positions.setZ(i,h-7); color.copy(low).lerp(high,T.MathUtils.smoothstep(h,14,82));
-                  if(h>66) color.lerp(peak,T.MathUtils.smoothstep(h,66,94)*.72);
-                  colors.set([color.r,color.g,color.b],i*3);
-                }
-                geometry.setAttribute('color',new T.BufferAttribute(colors,3)); geometry.computeVertexNormals(); geometry.rotateX(-Math.PI/2);
-                const terrain=new T.Mesh(geometry,material); terrain.position.set(side*190,0,-1080); terrain.receiveShadow=true; group.add(terrain);
-              }
-              const peakMat=[0x102b43,0x19364b,0x254455].map(c=>new T.MeshStandardMaterial({color:c,roughness:1,flatShading:true}));
-              let seed=1983; const rand=()=>{seed=(seed*1103515245+12345)>>>0;return seed/4294967296;};
-              for(const side of [-1,1]) for(let i=0;i<16;i++){
-                const z=120-i*145, cx=trackCenter(z,this.track), height=34+rand()*115, radius=30+rand()*55;
-                const peak=new T.Mesh(new T.ConeGeometry(radius,height,7,3),peakMat[Math.floor(rand()*peakMat.length)]);
-                peak.position.set(cx+side*(145+rand()*100),height*.42,z-rand()*70); peak.rotation.y=rand()*Math.PI; peak.castShadow=true; group.add(peak);
-              }
-              this.envGroups.mountains=group; this.scene.add(group);
-            }
-
-            createCloudscape() {
-              const T=this.T, group=new T.Group(); group.name='PROCEDURAL_CLOUD_BANKS';
-              const clouds=new T.InstancedMesh(new T.SphereGeometry(1,12,8),new T.MeshStandardMaterial({color:0x91a9bb,roughness:1,transparent:true,opacity:.34,depthWrite:false}),54);
-              const dummy=new T.Object3D(); let seed=421337; const rand=()=>{seed=(1664525*seed+1013904223)>>>0;return seed/4294967296;};
-              for(let i=0;i<54;i++){
-                const side=i%2?1:-1; dummy.position.set(side*(100+rand()*220),58+rand()*88,80-rand()*2500);
-                dummy.scale.set(18+rand()*38,3+rand()*8,12+rand()*26); dummy.rotation.y=rand()*Math.PI; dummy.updateMatrix(); clouds.setMatrixAt(i,dummy.matrix);
-              }
-              clouds.instanceMatrix.needsUpdate=true; group.add(clouds); this.envGroups.clouds=group; this.scene.add(group);
-            }
-
-            createForest()"""
-          source, count = re.subn(pattern, replacement, source, count=1, flags=re.S)
-          if count != 1:
-              raise SystemExit('Could not replace original mountain silhouettes with ridged terrain.')
-          old_calls = "    this.createMountains();\n    this.createForest();"
-          new_calls = "    this.createMountains();\n    this.createCloudscape();\n    this.createForest();"
-          if source.count(old_calls) != 1:
-              raise SystemExit('Expected scene constructor mountain/forest call sequence.')
-          source = source.replace(old_calls, new_calls, 1)
-          path.write_text(source)
-
-          html_path = Path('_site/index.html')
-          html = html_path.read_text()
-          html = html.replace('<kbd>A / D</kbd><b>STEER</b><small>Progressive steering with tyre grip and chassis inertia.</small>', '<kbd>A / D · ← / →</kbd><b>STEER</b><small>Hold LEFT or RIGHT to steer. W / ↑ accelerates; S / ↓ brakes.</small>')
-          html = html.replace('<button type="button" data-control="left" aria-label="Steer left">‹</button><button type="button" data-control="right" aria-label="Steer right">›</button>', '<button type="button" data-control="left" aria-label="Steer left"><span>◀</span><small>LEFT</small></button><button type="button" data-control="right" aria-label="Steer right"><span>▶</span><small>RIGHT</small></button>')
-          html = html.replace('W / ↑ THROTTLE · A / D STEER · C DRIFT · SHIFT NITRO', 'HOLD W / ↑ ACCELERATE · A / ← LEFT · D / → RIGHT · S / ↓ BRAKE · C DRIFT · SHIFT / X NITRO')
-          html_path.write_text(html)
-          css_path = Path('_site/styles.css')
-          css = css_path.read_text()
-          css = css.replace('.race-touch button{border:1px solid', '.race-touch button{user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;border:1px solid')
-          css += '\n.touch-steering button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font:23px/.9 var(--font-display)}.touch-steering button small{font:700 7px var(--font-mono);letter-spacing:.08em;line-height:1.1}.touch-pedals button{font-weight:700}\n'
-          css_path.write_text(css)
-          print('Terrain and input UI upgrade applied: ridged terrain, cloud banks, explicit direction labels.')
-          PY
-
-          # Keep tablet rendering within a predictable GPU budget while preserving the cinematic look.
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          scene_path = Path('_site/src/scene.mjs')
-          scene = scene_path.read_text()
-          old_renderer = "    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });"
-          new_renderer = """    this.mobileBudget = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia('(pointer: coarse)').matches;
-              this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.mobileBudget, alpha: false, powerPreference: 'high-performance' });"""
-          if scene.count(old_renderer) != 1:
-              raise SystemExit('Expected one WebGL renderer constructor.')
-          scene = scene.replace(old_renderer, new_renderer, 1)
-          old_ratio = "    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));"
-          new_ratio = "    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.mobileBudget ? 1.0 : 1.75));"
-          if scene.count(old_ratio) != 1:
-              raise SystemExit('Expected one initial renderer pixel-ratio setting.')
-          scene = scene.replace(old_ratio, new_ratio, 1)
-          replacements = [
-            ("    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,quality==='ultra'?2:quality==='performance'?1.1:1.6));",
-             "    const qualityPixelRatio = quality==='ultra'?2:quality==='performance'?1.1:quality==='balanced'?1.0:1.6;\n    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,this.mobileBudget?Math.min(qualityPixelRatio,1.0):qualityPixelRatio));"),
-            ("    this.bloom.strength=quality==='ultra'?1.06:quality==='performance'?.62:.88;",
-             "    this.bloom.strength=quality==='ultra'&&!this.mobileBudget?1.06:quality==='performance'?.62:quality==='balanced'?.72:.88;"),
-            ("    this.bloom.radius=quality==='ultra'?.7:.52;",
-             "    this.bloom.radius=quality==='ultra'&&!this.mobileBudget?.7:quality==='balanced'?.48:.52;"),
-            ("    const shadowSize = quality === 'ultra' ? 2048 : quality === 'performance' ? 512 : 1024;",
-             "    const shadowSize = quality === 'ultra' && !this.mobileBudget ? 2048 : quality === 'performance' ? 512 : this.mobileBudget ? 768 : 1024;"),
-            ("    this.rain?.geometry?.setDrawRange(0, quality === 'ultra' ? 1300 : quality === 'performance' ? 280 : 760);",
-             "    this.rain?.geometry?.setDrawRange(0, quality === 'ultra' && !this.mobileBudget ? 1300 : quality === 'performance' ? 280 : this.mobileBudget ? 420 : 760);")
-          ]
-          for old, new in replacements:
-              if scene.count(old) != 1:
-                  raise SystemExit('Expected a single graphics quality setting: ' + old)
-              scene = scene.replace(old, new, 1)
-          scene_path.write_text(scene)
-
-          main_path = Path('_site/src/main.mjs')
-          main = main_path.read_text()
-          old_init = "  scene.setTrack(selectedTrack); scene.setSkin(selectedSkin); scene.setQuality(selectedQuality); scene.setMode('home');"
-          new_init = """  scene.setTrack(selectedTrack); scene.setSkin(selectedSkin);
-            const mobilePreset = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia('(pointer: coarse)').matches;
-            scene.setQuality(mobilePreset ? 'balanced' : selectedQuality); scene.setMode('home');"""
-          if main.count(old_init) != 1:
-              raise SystemExit('Expected one initial scene quality selection.')
-          main = main.replace(old_init, new_init, 1)
-          main_path.write_text(main)
-          print('Adaptive tablet profile applied: 1.0x render scale, reduced MSAA/bloom/shadow/rain cost, PBR and ACES retained.')
-          PY
-          grep -Fq 'this.mobileBudget ? 1.0 : 1.75' _site/src/scene.mjs
-          grep -Fq "scene.setQuality(mobilePreset ? 'balanced' : selectedQuality)" _site/src/main.mjs
-
-          grep -Fq 'this.controller.setIndexForwardAxis = 2;' _site/src/physics.mjs
-          ! grep -Fq 'this.controller.setIndexForwardAxis(2)' _site/src/physics.mjs
-          echo 'Checking generated JavaScript modules before running the physics contract...'
-          for module in _site/src/*.mjs _site/tests/physics-contract.cjs; do
-            echo "Syntax check: $module"
-            node --check "$module"
-          done
-          echo 'Generated vehicle engine configuration:'
-          grep -nE 'PRESETS|engine:|let engine =|setWheelEngineForce' _site/src/core.mjs _site/src/physics.mjs
-          echo 'TEMPORARY SOURCE REVIEW: race grid definition'
-          grep -nE -C 20 'buildRivalGrid|startZ|rivalSpeed|difficulty|lane:' _site/src/core.mjs
-          echo 'TEMPORARY SOURCE REVIEW: main race start and opponents'
-          sed -n '186,218p' _site/src/main.mjs
-          echo 'TEMPORARY SOURCE REVIEW: opponent collider setup'
-          grep -nE -C 12 'addRival\(|ColliderDesc\.cuboid' _site/src/physics.mjs
-          echo 'TEMPORARY SOURCE REVIEW: physics vehicle/chassis'
-          sed -n '1,118p' _site/src/physics.mjs
-          echo 'Running deterministic physics contract:'
-          node _site/tests/physics-contract.cjs
-
-          # Enforce the HTML hidden state after all component display declarations.
-          python3 - <<'PY'
-          from pathlib import Path
-          css_path = Path('_site/styles.css')
-          css = css_path.read_text()
-          rule = '\n/* Preserve native hidden semantics for all app panels. */\n#app [hidden] { display: none !important; }\n'
-          if '#app [hidden]' not in css:
-              css = css.rstrip() + rule
-          if '#app [hidden]' not in css or 'display: none !important' not in css:
-              raise SystemExit('Hidden-state CSS guard was not applied')
-          css_path.write_text(css)
-          print('Hidden-state guard applied: [hidden] wins over flex/grid component rules.')
-          PY
-          npm install --no-save --no-package-lock esbuild@0.25.0 three@0.187.0 @dimforge/rapier3d-compat@0.21.0 playwright@1.66.1
-          ./node_modules/.bin/esbuild _site/src/main.mjs --bundle --format=esm --platform=browser --target=es2022 --minify --legal-comments=none --outfile=_site/src/app.bundle.js --loader:.wasm=file --asset-names=assets/[name]-[hash]
           python3 - <<'PY'
           from pathlib import Path
           import os
           import re
-          html = Path('_site/index.html')
-          source = html.read_text()
-          source, n = re.subn(r'\s*<script type="importmap">.*?</script>\s*', '\n', source, count=1, flags=re.S)
-          if n != 1:
-              raise SystemExit('Expected exactly one import map in index.html')
+          page = Path('_site/index.html')
+          html = page.read_text()
+          html, maps = re.subn(r'\s*<script type="importmap">.*?</script>\s*', '\n', html, count=1, flags=re.S)
+          if maps != 1:
+              raise SystemExit('Expected exactly one development import map.')
           bundle_src = f"src/app.bundle.js?v={os.environ['GITHUB_SHA']}"
-          source, n = re.subn(r'<script type="module" src="src/main\.mjs"></script>', f'<script type="module" src="{bundle_src}"></script>', source, count=1)
-          if n != 1:
-              raise SystemExit('Expected main.mjs module entry in index.html')
-          watchdog = '''
-          <script>
-          (() => {
-            const timer = setTimeout(() => {
-              if (!window.__AETHER_BOOT_STARTED) {
-                const text = document.getElementById('loadingText');
-                const bar = document.getElementById('loadingBar');
-                if (text) text.textContent = 'ENGINE MODULE FAILED TO LOAD — REFRESH TO RETRY';
-                if (bar) bar.style.width = '100%';
-                console.error('[AETHER] Startup module did not execute within 20 seconds.');
-              }
-            }, 20000);
-            window.__AETHER_BOOT_WATCHDOG = timer;
-          })();
-          </script>
-          '''
-          source = source.replace('</body>', watchdog + '\n</body>')
-          if bundle_src not in source:
-              raise SystemExit('Versioned bundle URL missing from published HTML')
-          html.write_text(source)
-          PY
-          test -s _site/src/app.bundle.js
-          grep -q 'src/app.bundle.js' _site/index.html
-          python3 - <<'PY'
-          from pathlib import Path
-          bundle = Path('_site/src/app.bundle.js')
-          prefix = "window.__AETHER_BOOT_STARTED = true; clearTimeout(window.__AETHER_BOOT_WATCHDOG);"
-          bundle.write_text(prefix + chr(10) + bundle.read_text())
-          if not bundle.read_text().startswith(prefix + chr(10)):
-              raise SystemExit('Startup marker must be followed by a real newline')
+          html, entries = re.subn(r'<script type="module" src="src/main\.mjs"></script>', f'<script type="module" src="{bundle_src}"></script>', html, count=1)
+          if entries != 1:
+              raise SystemExit('Expected exactly one source module entry.')
+          if 'GITHUB EDITION' not in html:
+              raise SystemExit('GitHub Edition branding missing.')
+          page.write_text(html)
           PY
           node --input-type=module --check < _site/src/app.bundle.js
-          echo "Bundled game entry syntax: valid; $(wc -c < _site/src/app.bundle.js) bytes"
+          test -s _site/src/app.bundle.js
+          echo "Bundle size: $(wc -c < _site/src/app.bundle.js) bytes"
 
-      - name: Test tablet startup and race transition in Chromium
-        shell: bash
-        run: |
-          set -euo pipefail
-          npx playwright install --with-deps chromium
-          python3 -m http.server 4173 --bind 127.0.0.1 --directory _site >/tmp/aether-http.log 2>&1 &
-          SERVER_PID=$!
-          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
-          for attempt in {1..20}; do
-            if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then break; fi
-            if (( attempt == 20 )); then cat /tmp/aether-http.log; exit 1; fi
-            sleep 1
-          done
-          node --input-type=module <<'JS'
-          import { chromium } from 'playwright';
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
 
-          const browser = await chromium.launch({
-            headless: true,
-            args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-webgl', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-          });
-          const failures = [];
-          const viewports = [
-            { name: 'tablet-portrait', width: 800, height: 1280 },
-            { name: 'tablet-landscape', width: 1280, height: 800 }
-          ];
+      - name: Run real-browser controls, physics and graphics acceptance
+        env:
+          AETHER_SITE_DIR: _site
+          AETHER_TEST_ARTIFACTS: /tmp/aether-browser-test-artifacts
+        run: npm run test:browser
 
-          try {
-            for (const target of viewports) {
-              const context = await browser.newContext({
-                viewport: { width: target.width, height: target.height },
-                deviceScaleFactor: 1.25,
-                isMobile: true,
-                hasTouch: true,
-                userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-X236B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/161.0.0.0 Safari/537.36'
-              });
-              const page = await context.newPage();
-              page.on('pageerror', error => failures.push(target.name + ': ' + (error.stack || error.message)));
-              await page.route('https://sdk.crazygames.com/**', route => route.abort());
-              await page.route('https://fonts.googleapis.com/**', route => route.abort());
-              await page.route('https://fonts.gstatic.com/**', route => route.abort());
-              await page.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded', timeout: 45000 });
-              await page.waitForFunction(() => {
-                const loader = document.querySelector('#loadingScreen');
-                const home = document.querySelector('#homeScreen');
-                const start = document.querySelector('#startBtn');
-                return !!loader && !!home && !!start && loader.hidden === true &&
-                  getComputedStyle(loader).display === 'none' && home.hidden === false &&
-                  getComputedStyle(home).display !== 'none' && start.getClientRects().length > 0;
-              }, null, { timeout: 60000 });
-              const renderState = await page.locator('#world').evaluate(canvas => {
-                const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-                return { width: canvas.width, height: canvas.height, webgl: !!gl,
-                  version: gl ? gl.getParameter(gl.VERSION) : null, contextLost: gl ? gl.isContextLost() : true };
-              });
-              if (!renderState.webgl || renderState.contextLost || renderState.width < 300 || renderState.height < 300) {
-                throw new Error(target.name + ': invalid WebGL canvas state ' + JSON.stringify(renderState));
-              }
-              console.log('PASS ' + target.name + ': loader hidden, hangar visible, WebGL ' + renderState.version + ', canvas ' + renderState.width + 'x' + renderState.height);
-
-              if (target.name === 'tablet-portrait') {
-                await page.locator('#startBtn').click({ timeout: 10000 });
-                try {
-                  await page.waitForFunction(() => {
-                    const loader = document.querySelector('#loadingScreen');
-                    const home = document.querySelector('#homeScreen');
-                    const hud = document.querySelector('#raceHud');
-                    return !!loader && !!home && !!hud && loader.hidden === true &&
-                      getComputedStyle(loader).display === 'none' && home.hidden === true &&
-                      getComputedStyle(home).display === 'none' && hud.hidden === false &&
-                      getComputedStyle(hud).display !== 'none';
-                  }, null, { timeout: 45000 });
-                } catch (error) {
-                  const state = await page.evaluate(() => ({
-                    loadingText: document.querySelector('#loadingText')?.textContent,
-                    loaderHidden: document.querySelector('#loadingScreen')?.hidden,
-                    homeHidden: document.querySelector('#homeScreen')?.hidden,
-                    hudHidden: document.querySelector('#raceHud')?.hidden,
-                    toast: document.querySelector('#toast')?.textContent
-                  }));
-                  throw new Error('START RACE transition failed: ' + JSON.stringify(state) + '; ' + error.message);
-                }
-                console.log('PASS tablet-portrait: START RACE hides hangar and reveals race HUD.');
-                // Exercise real pointer events against the public control binding.
-                const controls = await page.evaluate(() => {
-                  const send = (selector, type, pointerId) => {
-                    const node = document.querySelector(selector);
-                    node.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType: 'touch', isPrimary: true }));
-                  };
-                  send('[data-control="left"]', 'pointerdown', 101);
-                  const left = window.__AETHER_CONTROL_STATE();
-                  send('[data-control="left"]', 'pointerup', 101);
-                  send('[data-control="right"]', 'pointerdown', 102);
-                  const right = window.__AETHER_CONTROL_STATE();
-                  send('[data-control="right"]', 'pointerup', 102);
-                  send('[data-control="throttle"]', 'pointerdown', 103);
-                  send('[data-control="throttle"]', 'pointerdown', 104);
-                  send('[data-control="throttle"]', 'pointerup', 103);
-                  const multiTouchHeld = window.__AETHER_CONTROL_STATE();
-                  send('[data-control="throttle"]', 'pointerup', 104);
-                  const released = window.__AETHER_CONTROL_STATE();
-                  return { left: left.steer, right: right.steer, multiTouchHeld: multiTouchHeld.throttle, released: released.throttle };
-                });
-                if (controls.left !== 1 || controls.right !== -1 || controls.multiTouchHeld !== true || controls.released !== false) {
-                  throw new Error('Touch control contract failed: ' + JSON.stringify(controls));
-                }
-                console.log('PASS tablet-portrait: left/right direction and multi-touch hold/release.');
-                const keyboard = await page.evaluate(async () => {
-                  const send = (type, key) => document.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
-                  const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                  send('keydown', 'ArrowLeft');
-                  await nextFrame();
-                  const left = window.__AETHER_CONTROL_STATE().steer;
-                  send('keyup', 'ArrowLeft');
-                  send('keydown', 'ArrowRight');
-                  await nextFrame();
-                  const right = window.__AETHER_CONTROL_STATE().steer;
-                  send('keyup', 'ArrowRight');
-                  return { left, right };
-                });
-                if (keyboard.left !== 1 || keyboard.right !== -1) throw new Error('Arrow-key direction contract failed: ' + JSON.stringify(keyboard));
-                console.log('PASS tablet-portrait: keyboard arrow steering direction.');
-                const driving = await page.evaluate(async () => {
-                  const send = (key, type, pointerId) => document.querySelector('[data-control="' + key + '"]').dispatchEvent(
-                    new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType: 'touch', isPrimary: true })
-                  );
-                  const before = window.__AETHER_VEHICLE_STATE();
-                  // Check the physical wheel response while the car is still stationary.
-                  // This isolates steering calibration from speed, track edges and suspension load.
-                  const waitForSteering = async predicate => {
-                    const started = performance.now();
-                    while (performance.now() - started < 12000) {
-                      const angle = window.__AETHER_VEHICLE_STATE()?.wheels?.[0]?.steering ?? 0;
-                      if (predicate(angle)) return angle;
-                      await new Promise(resolve => setTimeout(resolve, 80));
-                    }
-                    const state = {
-                      controls: window.__AETHER_CONTROL_STATE(),
-                      physicsInput: window.__AETHER_E2E_INPUT_STATE()?.physicsInput,
-                      vehicle: window.__AETHER_VEHICLE_STATE()
-                    };
-                    throw new Error('Steering direction did not reach the requested wheel angle: ' + JSON.stringify(state));
-                  };
-                  send('left', 'pointerdown', 202);
-                  const leftWheelAngle = await waitForSteering(angle => angle > 0.02);
-                  send('left', 'pointerup', 202);
-                  send('right', 'pointerdown', 203);
-                  const rightWheelAngle = await waitForSteering(angle => angle < -0.02);
-                  send('right', 'pointerup', 203);
-
-                  send('throttle', 'pointerdown', 201);
-                  // SwiftShader CI can render slowly; hold acceleration until the fixed-step
-                  // controller has produced measurable forward track progress.
-                  const throttleStarted = performance.now();
-                  let accelerated = window.__AETHER_VEHICLE_STATE();
-                  while (performance.now() - throttleStarted < 15000) {
-                    accelerated = window.__AETHER_VEHICLE_STATE();
-                    if ((accelerated?.distance ?? 0) - (before?.distance ?? 0) >= 0.08 &&
-                        (accelerated?.progressSpeed ?? 0) > 0.05) break;
-                    await new Promise(resolve => setTimeout(resolve, 120));
-                  }
-                  send('throttle', 'pointerup', 201);
-                  await new Promise(resolve => setTimeout(resolve, 180));
-                  const released = window.__AETHER_VEHICLE_STATE();
-                  const releasedControls = window.__AETHER_E2E_INPUT_STATE();
-                  const speedBeforeBrake = window.__AETHER_VEHICLE_STATE()?.speed ?? 0;
-                  send('brake', 'pointerdown', 204);
-                  const brakeStarted = performance.now();
-                  let braked = window.__AETHER_VEHICLE_STATE();
-                  while (performance.now() - brakeStarted < 6000) {
-                    braked = window.__AETHER_VEHICLE_STATE();
-                    if ((braked?.brakeForce ?? 0) > 0 && (braked?.speed ?? Infinity) < speedBeforeBrake - 0.03) break;
-                    await new Promise(resolve => setTimeout(resolve, 120));
-                  }
-                  const brakeControls = window.__AETHER_E2E_INPUT_STATE();
-                  send('brake', 'pointerup', 204);
-                  return {
-                    speedAfterThrottle: accelerated?.speed ?? 0,
-                    speedAfterThrottleRelease: released?.speed ?? 0,
-                    speedAfterBrake: braked?.speed ?? 0,
-                    speedBeforeBrake,
-                    distanceDelta: (accelerated?.distance ?? 0) - (before?.distance ?? 0),
-                    progressSpeed: accelerated?.progressSpeed ?? 0,
-                    leftWheelAngle,
-                    rightWheelAngle,
-                    contactWheels: accelerated?.wheels?.filter(w => w.inContact).length ?? 0,
-                    engineForceAfterThrottle: accelerated?.engineForce ?? 0,
-                    engineForceAfterRelease: released?.engineForce ?? 0,
-                    brakeForce: braked?.brakeForce ?? 0,
-                    physicsThrottleAfterRelease: releasedControls.physicsInput?.throttle ?? null,
-                    touchThrottleAfterRelease: releasedControls.throttle ?? null,
-                    physicsBrakeDuringBrake: brakeControls.physicsInput?.brake ?? null
-                  };
-                });
-                if (driving.speedAfterThrottle < 0.02 || driving.distanceDelta < 0.08 || driving.progressSpeed <= 0 ||
-                    driving.leftWheelAngle <= 0 || driving.rightWheelAngle >= 0 || driving.contactWheels < 2 ||
-                    driving.engineForceAfterThrottle < 100 || driving.physicsThrottleAfterRelease !== 0 || driving.touchThrottleAfterRelease !== false ||
-                    driving.brakeForce <= 0 || driving.physicsBrakeDuringBrake !== 1 || driving.speedAfterBrake >= driving.speedBeforeBrake) {
-                  throw new Error('Live vehicle control test failed: ' + JSON.stringify(driving));
-                }
-                console.log('PASS tablet-portrait: forward track progress, direction, throttle release and braking ' + JSON.stringify(driving));
-                const sustainedDrive = await page.evaluate(async () => {
-                  const node = document.querySelector('[data-control="throttle"]');
-                  const send = (type, pointerId) => node.dispatchEvent(new PointerEvent(type, {
-                    bubbles: true, cancelable: true, pointerId, pointerType: 'touch', isPrimary: true
-                  }));
-                  const before = window.__AETHER_DEBUG_STATE();
-                  const start = performance.now();
-                  const checkpoints = {};
-                  send('pointerdown', 301);
-                  while (performance.now() - start < 10000) {
-                    const elapsed = performance.now() - start;
-                    const state = window.__AETHER_DEBUG_STATE();
-                    for (const target of [3000, 6000, 9000]) {
-                      const key = String(target / 1000);
-                      if (elapsed >= target && !checkpoints[key]) checkpoints[key] = {
-                        elapsedMs: elapsed, speed: state.vehicle?.speed ?? 0,
-                        progressSpeed: state.vehicle?.progressSpeed ?? 0, distance: state.vehicle?.distance ?? 0,
-                        fixedStepCount: state.fixedStepCount, throttle: state.physicsInput?.throttle ?? null,
-                        engineForce: state.vehicle?.engineForce ?? 0, mode: state.mode, paused: state.paused,
-                        collisionImpulse: state.vehicle?.contactImpulse ?? 0
-                      };
-                    }
-                    await new Promise(resolve => setTimeout(resolve, 150));
-                  }
-                  const held = window.__AETHER_DEBUG_STATE();
-                  if (!checkpoints['9']) checkpoints['9'] = { elapsedMs: performance.now() - start, speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0, distance: held.vehicle?.distance ?? 0, fixedStepCount: held.fixedStepCount, throttle: held.physicsInput?.throttle ?? null, engineForce: held.vehicle?.engineForce ?? 0, mode: held.mode, paused: held.paused, collisionImpulse: held.vehicle?.contactImpulse ?? 0, wheelContacts: held.vehicle?.wheels?.filter(w => w.inContact).length ?? 0 };
-                  if (!checkpoints['9']) checkpoints['9'] = { elapsedMs: performance.now() - start, speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0, distance: held.vehicle?.distance ?? 0, fixedStepCount: held.fixedStepCount, throttle: held.physicsInput?.throttle ?? null, engineForce: held.vehicle?.engineForce ?? 0, mode: held.mode, paused: held.paused, collisionImpulse: held.vehicle?.contactImpulse ?? 0 };
-                  if (!checkpoints['9']) checkpoints['9'] = { elapsedMs: performance.now() - start, speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0, distance: held.vehicle?.distance ?? 0, fixedStepCount: held.fixedStepCount, throttle: held.physicsInput?.throttle ?? null, engineForce: held.vehicle?.engineForce ?? 0, mode: held.mode, paused: held.paused, collisionImpulse: held.vehicle?.contactImpulse ?? 0 };
-                  send('pointerup', 301);
-                  await new Promise(resolve => setTimeout(resolve, 900));
-                  const releaseStarted = performance.now();
-                  let released = window.__AETHER_DEBUG_STATE();
-                  while (performance.now() - releaseStarted < 3000 && released.fixedStepCount <= held.fixedStepCount) {
-                    await new Promise(resolve => setTimeout(resolve, 120));
-                    released = window.__AETHER_DEBUG_STATE();
-                  }
-                  return { distanceStart: before.vehicle?.distance ?? 0, stepsStart: before.fixedStepCount, checkpoints,
-                    held: { mode: held.mode, paused: held.paused, throttle: held.physicsInput?.throttle ?? null,
-                      engineForce: held.vehicle?.engineForce ?? 0, distance: held.vehicle?.distance ?? 0,
-                      speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0,
-                      fixedStepCount: held.fixedStepCount, collisionImpulse: held.vehicle?.contactImpulse ?? 0,
-                      position: held.vehicle?.position ?? null, velocity: held.vehicle?.velocity ?? null, wheelContacts: held.vehicle?.wheels?.filter(w => w.inContact).length ?? 0, mass: held.mass, suspension: held.suspension },
-                    released: { throttle: released.physicsInput?.throttle ?? null, engineForce: released.vehicle?.engineForce ?? 0,
-                      fixedStepCount: released.fixedStepCount } };
-                });
-                const cp = sustainedDrive.checkpoints;
-                if (!cp['3'] || !cp['6'] || !cp['9'] || sustainedDrive.held.mode !== 'race' || sustainedDrive.held.paused ||
-                    sustainedDrive.held.throttle !== 1 || sustainedDrive.held.engineForce < 100 ||
-                    sustainedDrive.held.fixedStepCount <= sustainedDrive.stepsStart + 300 ||
-                    cp['9'].speed < 5 || cp['9'].progressSpeed < 5 || sustainedDrive.held.speed < 5 || sustainedDrive.held.progressSpeed < 5 || sustainedDrive.held.wheelContacts < 3 ||
-                    cp['6'].distance <= cp['3'].distance + 0.12 || cp['9'].distance <= cp['6'].distance + 0.12 ||
-                    sustainedDrive.held.distance <= cp['6'].distance + 0.12 || sustainedDrive.released.throttle !== 0 ||
-                    sustainedDrive.released.fixedStepCount <= sustainedDrive.held.fixedStepCount) {
-                  throw new Error('10-second sustained-drive regression: ' + JSON.stringify(sustainedDrive));
-                }
-                console.log('PASS tablet-portrait: 10-second sustained throttle, continued forward progress and clean release ' + JSON.stringify(sustainedDrive));
-              }
-              await context.close();
-            }
-            if (failures.length) throw new Error(failures.join('\n'));
-          } finally {
-            await browser.close();
-          }
-          JS
+      - name: Upload browser diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aether-browser-diagnostics-${{ github.sha }}
+          path: /tmp/aether-browser-test-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload Pages artifact
+      - name: Upload validated Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
 
   deploy:
-    name: Publish validated game
+    name: Publish tested game
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       pages: write
       id-token: write
+      contents: read
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -869,31 +169,32 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-      - name: Verify published page and required assets
+      - name: Verify live HTML, bundle and vehicle model
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         shell: bash
         run: |
           set -euo pipefail
           base="${PAGE_URL%/}"
-          for attempt in {1..12}; do
-            if curl --fail --silent --show-error "${base}/" -o /tmp/aether-live-index.html; then
-              break
-            fi
-            if (( attempt == 12 )); then
-              echo "Published page did not become reachable after 12 attempts." >&2
-              exit 1
-            fi
-            sleep 5
-          done
+          curl --fail --silent --show-error "${base}/" -o /tmp/aether-live-index.html
+          grep -Fq 'GITHUB EDITION' /tmp/aether-live-index.html
           grep -Fq 'src/app.bundle.js?v=' /tmp/aether-live-index.html
+          if grep -Eiq 'crazygames|crazygames\.com' /tmp/aether-live-index.html; then
+            echo 'Unexpected third-party game platform reference in live HTML.' >&2
+            exit 1
+          fi
           curl --fail --silent --show-error "${base}/src/app.bundle.js?v=${GITHUB_SHA}" -o /tmp/aether-live-bundle.js
           node --input-type=module --check < /tmp/aether-live-bundle.js
+          if grep -Eiq 'crazygames\.com|sdk\.crazygames' /tmp/aether-live-bundle.js; then
+            echo 'Unexpected CrazyGames runtime in live bundle.' >&2
+            exit 1
+          fi
           curl --fail --silent --show-error "${base}/assets/models/aether_gt_rs.glb" -o /tmp/aether-live-car.glb
           python3 - <<'PY'
           from pathlib import Path
-          car = Path('/tmp/aether-live-car.glb').read_bytes()
-          if len(car) < 12 or car[:4] != b'glTF':
-              raise SystemExit('Published vehicle model is missing or invalid')
-          print(f'Live HTTP verification passed: HTML, JS bundle, and GLB ({len(car):,} bytes)')
+          model = Path('/tmp/aether-live-car.glb').read_bytes()
+          if len(model) < 100_000 or model[:4] != b'glTF':
+              raise SystemExit('Live vehicle model is missing or invalid.')
+          print(f'Live AETHER GT-RS asset verified ({len(model):,} bytes).')
           PY
+          echo "Live GitHub Pages verification passed: ${PAGE_URL}"

@@ -1,0 +1,21 @@
+{
+  "name": "aether-drift-github-edition",
+  "version": "3.2.0",
+  "private": true,
+  "description": "VoidPhantoms AETHER / DRIFT — GitHub Pages 3D hypercar racer",
+  "scripts": {
+    "prepare": "python3 tools/prepare_assets.py",
+    "serve": "npm run prepare && python3 -m http.server 8080",
+    "verify": "node tests/verify-project.cjs && node tests/physics-contract.cjs && python3 tests/verify-assets.py",
+    "verify:project": "node tests/verify-project.cjs",
+    "verify:physics": "node tests/physics-contract.cjs",
+    "verify:assets": "python3 tests/verify-assets.py",
+    "test:browser": "npm run prepare && node tests/browser-controls.mjs"
+  },
+  "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "esbuild": "0.25.0",
+    "playwright": "1.66.1",
+    "three": "0.187.0"
+  }
+}

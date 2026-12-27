@@ -1,0 +1,17 @@
+# Generated Blender outputs
+*.blend1
+assets/models/*_studio.blend
+assets/renders/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Local server / build output
+.DS_Store
+Thumbs.db
+node_modules/
+_site/
+
+# Generated binary vehicle output; CI rebuilds from the procedural source.
+assets/models/*.glb

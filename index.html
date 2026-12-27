@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050912">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="AETHER / DRIFT — a cinematic 3D hypercar racer through neon skylines and storm-cut mountain roads.">
+  <title>AETHER / DRIFT — Hypercar Racing</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+<script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+      "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/rapier.es.js"
+    }
+  }
+  </script>
+  <script type="module" src="src/main.mjs"></script>
+</head>
+<body>
+  <main id="app" class="app-shell">
+    <canvas id="world" aria-label="Real-time 3D Aether Drift racing world"></canvas>
+    <div class="world-grade" aria-hidden="true"></div>
+    <div class="world-grain" aria-hidden="true"></div>
+    <div class="world-vignette" aria-hidden="true"></div>
+
+    <section class="loading-screen" id="loadingScreen" aria-live="polite">
+      <div class="loading-mark"><span></span><span></span><span></span></div>
+      <div class="loading-word">AETHER<span>/</span>DRIFT</div>
+      <div class="loading-line"><i id="loadingBar"></i></div>
+      <p id="loadingText">CALIBRATING THE LIGHTWAY</p>
+    </section>
+
+    <header class="topbar">
+      <a class="brand" href="#hangar" id="brandHome" aria-label="Aether Drift hangar">
+        <img src="assets/mark.svg" alt="" class="brand-symbol">
+        <span>AETHER<span>/</span>DRIFT</span>
+      </a>
+      <div class="topbar-right">
+        <span class="platform-state"><i></i><span id="platformLabel">GITHUB EDITION</span></span>
+        <button class="round-control" id="soundBtn" type="button" aria-label="Toggle sound" title="Sound"><span id="soundIcon">♫</span></button>
+        <button class="round-control" id="settingsBtn" type="button" aria-label="Open settings" title="Settings">⚙</button>
+        <button class="round-control" id="pauseBtn" type="button" aria-label="Pause race" title="Pause" hidden>Ⅱ</button>
+      </div>
+    </header>
+
+    <section class="race-hud" id="raceHud" hidden aria-live="off">
+      <div class="hud-left glass-panel">
+        <div class="hud-speed"><strong id="speedValue">000</strong><span>KM/H</span><small id="gearValue">GEAR 1</small></div>
+        <div class="hud-rpm"><span>RPM</span><div><i id="rpmFill"></i></div></div>
+        <div class="hud-telemetry"><span><b id="distanceValue">0000</b><small> M</small></span><span><b id="positionValue">P 1/6</b></span></div>
+      </div>
+      <div class="hud-center">
+        <div class="race-name" id="raceName">NEON SKYLINE</div>
+        <div class="race-progress"><i id="raceProgress"></i><span class="progress-marker"></span></div>
+        <div class="race-meta"><span>START GRID <b>06</b></span><span id="timeValue">00:00.0</span><span>FINISH <b>2.2 KM</b></span></div>
+      </div>
+      <div class="hud-right glass-panel">
+        <div class="boost-label"><span>NITRO RESERVE</span><b id="boostValue">100%</b></div>
+        <div class="boost-track"><i id="boostFill"></i></div>
+        <div class="drift-status" id="driftStatus">GRIP / ACTIVE</div>
+        <div class="stability-row"><span>CHASSIS</span><div><i id="damageFill"></i></div></div>
+      </div>
+      <button class="camera-switch" id="cameraBtn" type="button" aria-label="Switch camera view">CAM <b>01</b></button>
+    </section>
+
+    <section class="home-screen" id="homeScreen">
+      <div class="hero-left">
+        <div class="micro-label"><span class="micro-line"></span> VOIDPHANTOMS PRESENTS <span class="micro-line"></span></div>
+        <h1>OWN THE<br><em>AFTERGLOW.</em></h1>
+        <p class="hero-subtitle">A hypercar built for the edge of tomorrow.<br>Grip the wet line. Chase the storm. Leave light behind.</p>
+        <div class="hero-actions">
+          <button class="primary-button" id="startBtn" type="button"><span>START RACE</span><b>↗</b></button>
+          <button class="secondary-button" id="viewBtn" type="button">VIEW VEHICLE <span>◉</span></button>
+          <button class="secondary-button" id="howBtn" type="button">DRIVER BRIEF <span>＋</span></button>
+        </div>
+        <div class="hero-specs"><span><b>3D</b> REAL-TIME</span><i></i><span><b>60</b> PHYSICS HZ</span><i></i><span><b>GT-RS</b> FACTORY SPEC</span></div>
+      </div>
+
+      <aside class="hangar-panel glass-panel">
+        <div class="panel-head"><span>01 / SELECT CIRCUIT</span><span class="panel-line"></span></div>
+        <div class="track-picker" role="group" aria-label="Select race environment">
+          <button class="track-option active" type="button" data-track="neon" aria-pressed="true"><span class="track-swatch neon-swatch"></span><span><b>NEON SKYLINE</b><small>Night city · wet asphalt</small></span><i>↗</i></button>
+          <button class="track-option" type="button" data-track="storm" aria-pressed="false"><span class="track-swatch storm-swatch"></span><span><b>STORM HIGHWAY</b><small>Lightning · high-speed sweep</small></span><i>↗</i></button>
+          <button class="track-option" type="button" data-track="alpine" aria-pressed="false"><span class="track-swatch alpine-swatch"></span><span><b>ALPINE TEMPEST</b><small>Mountain pass · heavy rain</small></span><i>↗</i></button>
+        </div>
+        <div class="panel-head garage-head"><span>02 / FACTORY FINISH</span><span class="panel-line"></span></div>
+        <div class="skin-picker" role="group" aria-label="Choose hypercar paint">
+          <button class="paint-dot active" type="button" data-skin="ion" aria-label="Ion blue finish" aria-pressed="true"><i></i><span>ION</span></button>
+          <button class="paint-dot" type="button" data-skin="solar" aria-label="Solar flare finish" aria-pressed="false"><i></i><span>SOLAR</span></button>
+          <button class="paint-dot" type="button" data-skin="amethyst" aria-label="Amethyst finish" aria-pressed="false"><i></i><span>AMETHYST</span></button>
+          <button class="paint-dot" type="button" data-skin="verdant" aria-label="Verdant finish" aria-pressed="false"><i></i><span>VERDANT</span></button>
+          <button class="paint-dot" type="button" data-skin="ember" aria-label="Ember finish" aria-pressed="false"><i></i><span>EMBER</span></button>
+        </div>
+        <div class="panel-head spec-head"><span>03 / DRIVE PROFILE</span><span class="panel-line"></span></div>
+        <div class="drive-picker" role="group" aria-label="Driving difficulty">
+          <button class="drive-option" type="button" data-preset="rookie" aria-pressed="false">ROOKIE</button>
+          <button class="drive-option active" type="button" data-preset="pro" aria-pressed="true">PRO</button>
+          <button class="drive-option" type="button" data-preset="elite" aria-pressed="false">ELITE</button>
+        </div>
+        <div class="hangar-record"><span>PERSONAL BEST</span><strong id="bestValue">00000 <small>M</small></strong><span class="record-sub"><b id="racesValue">0</b> RACES <i></i> <b id="winsValue">0</b> WINS</span></div>
+      </aside>
+      <div class="home-bottom"><span>HANGAR / AETHER GT-RS</span><span>CARBON · CLEARCOAT · ACTIVE AERO</span><span>BUILD 03.2 / 2026</span></div>
+    </section>
+
+    <section class="modal-layer" id="howModal" hidden role="dialog" aria-modal="true" aria-labelledby="howTitle">
+      <div class="modal-panel">
+        <button class="close-button" type="button" data-close="howModal" aria-label="Close driver brief">×</button>
+        <div class="micro-label">DRIVER BRIEF / GT-RS</div>
+        <h2 id="howTitle">READ THE <em>ROAD.</em></h2>
+        <div class="brief-grid">
+          <div><kbd>W / ↑</kbd><b>THROTTLE</b><small>Hold to accelerate through the gears.</small></div>
+          <div><kbd>A / D · ← / →</kbd><b>STEER</b><small>Hold LEFT or RIGHT to steer. W / ↑ accelerates; S / ↓ brakes.</small></div>
+          <div><kbd>C</kbd><b>DRIFT</b><small>Trade rear grip for a longer, faster slide.</small></div>
+          <div><kbd>SHIFT / X</kbd><b>NITRO</b><small>Hold to spend boost reserve for a short acceleration burst.</small></div>
+          <div><kbd>S / ↓</kbd><b>BRAKE</b><small>Load the front axle before a fast direction change.</small></div>
+          <div><kbd>P / ESC</kbd><b>PAUSE</b><small>Pause safely and return to the hangar.</small></div>
+          <div><kbd>LEFT STICK</kbd><b>GAMEPAD STEER</b><small>Left stick steers. RT accelerates; LT brakes.</small></div>
+          <div><kbd>A / B</kbd><b>GAMEPAD ACTIONS</b><small>A drifts; B activates nitro. Menu / Start pauses.</small></div>
+        </div>
+        <p class="modal-note">Keyboard, multi-touch and standard gamepads are supported. Press and hold controls; release to disengage. Shift / X is nitro. On touch screens, keep one finger on throttle while steering with another.</p>
+        <button class="primary-button" id="briefStartBtn" type="button"><span>UNDERSTOOD — LET'S DRIVE</span><b>↗</b></button>
+      </div>
+    </section>
+
+    <section class="modal-layer" id="settingsModal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-panel settings-panel">
+        <button class="close-button" type="button" data-close="settingsModal" aria-label="Close settings">×</button>
+        <div class="micro-label">VEHICLE / DISPLAY / INPUT</div>
+        <h2 id="settingsTitle">SYSTEM <em>SETUP.</em></h2>
+        <div class="setting-line"><div><b>Audio system</b><small id="soundStatus">Engine and atmosphere enabled</small></div><button class="switch active" id="musicToggle" type="button" aria-pressed="true"><i></i></button></div>
+        <div class="setting-line"><div><b>Camera impact</b><small>Chassis feedback and road vibration</small></div><button class="switch active" id="shakeToggle" type="button" aria-pressed="true"><i></i></button></div>
+        <div class="setting-line"><div><b>Tilt steering</b><small id="gyroStatus">Sensor not enabled</small></div><button class="switch" id="gyroToggle" type="button" aria-pressed="false"><i></i></button></div>
+        <div class="setting-line"><div><b>Calibrate tilt</b><small>Hold your device in neutral driving position</small></div><button class="outline-button" id="gyroCalibrateBtn" type="button">CALIBRATE</button></div>
+        <div class="setting-line"><div><b>Rendering profile</b><small>Shadows, weather, bloom and screen-space reflections</small></div><div class="quality-picker"><button data-quality="performance" type="button" aria-pressed="false" title="Reduced effects for maximum frame rate">ECO</button><button class="active" data-quality="high" type="button" aria-pressed="true" title="Balanced high fidelity">HIGH</button><button data-quality="ultra" type="button" aria-pressed="false" title="Selective screen-space reflections and maximum effects">ULTRA</button></div></div>
+        <p class="modal-note">Tilt sensors require a supported mobile browser and HTTPS. Keyboard and touch controls remain available if access is denied.</p>
+      </div>
+    </section>
+
+    <section class="modal-layer" id="pauseModal" hidden role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+      <div class="modal-panel pause-panel">
+        <div class="micro-label">RACE PAUSED</div>
+        <h2 id="pauseTitle">TAKE THE <em>LINE.</em></h2>
+        <p>The car is secured. The circuit is waiting.</p>
+        <button class="primary-button" id="resumeBtn" type="button"><span>RESUME RACE</span><b>↗</b></button>
+        <button class="secondary-button" id="restartBtn" type="button">RESTART RACE</button>
+        <button class="text-button" id="homeBtn" type="button">RETURN TO HANGAR <span>⌂</span></button>
+      </div>
+    </section>
+
+    <section class="modal-layer" id="finishModal" hidden role="dialog" aria-modal="true" aria-labelledby="finishTitle">
+      <div class="modal-panel finish-panel">
+        <div class="micro-label">FINISH LINE / TIMING CONTROL</div>
+        <h2 id="finishTitle">THE ROAD IS <em>YOURS.</em></h2>
+        <div class="finish-stats"><div><strong id="finalTime">00:00.0</strong><small>RACE TIME</small></div><div><strong id="finalDistance">0 M</strong><small>DISTANCE</small></div><div><strong id="finalSpeed">0</strong><small>TOP SPEED KM/H</small></div></div>
+        <p id="finishMessage" class="modal-note">A clean run. The skyline remembers.</p>
+        <button class="primary-button" id="againBtn" type="button"><span>RUN IT BACK</span><b>↗</b></button>
+        <button class="text-button" id="finishHomeBtn" type="button">BACK TO HANGAR <span>⌂</span></button>
+      </div>
+    </section>
+
+    <div class="race-touch" id="touchControls" hidden aria-label="Driving controls">
+      <div class="touch-steering"><button type="button" data-control="left" aria-label="Steer left" aria-keyshortcuts="A ArrowLeft" title="Steer left · A / ←"><span>◀</span><small>LEFT</small></button><button type="button" data-control="right" aria-label="Steer right" aria-keyshortcuts="D ArrowRight" title="Steer right · D / →"><span>▶</span><small>RIGHT</small></button></div>
+      <div class="touch-pedals"><button type="button" class="touch-brake" data-control="brake" aria-label="Brake" aria-keyshortcuts="S ArrowDown" title="Brake · S / ↓">BRAKE</button><button type="button" class="touch-drift" data-control="drift" aria-label="Drift" aria-keyshortcuts="C" title="Drift · C">DRIFT</button><button type="button" class="touch-boost" data-control="boost" aria-label="Activate nitro" aria-keyshortcuts="Shift X" title="Nitro · Shift / X">N₂O</button><button type="button" class="touch-throttle" data-control="throttle" aria-label="Accelerate" aria-keyshortcuts="W ArrowUp" title="Throttle · W / ↑">THROTTLE</button></div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <footer class="game-footer" id="gameFooter"><span>W / ↑ THROTTLE · A / ← LEFT · D / → RIGHT · S / ↓ BRAKE · C DRIFT · SHIFT / X NITRO · P PAUSE</span><span>RIGID BODY / RAY-CAST SUSPENSION / WET ASPHALT</span></footer>
+  </main>
+
+<script>
+(() => {
+  const timer = setTimeout(() => {
+    if (!window.__AETHER_BOOT_STARTED) {
+      const text = document.getElementById('loadingText');
+      const bar = document.getElementById('loadingBar');
+      if (text) text.textContent = 'ENGINE MODULE FAILED TO LOAD — REFRESH TO RETRY';
+      if (bar) bar.style.width = '100%';
+      console.error('[AETHER] Startup module did not execute within 20 seconds.');
+    }
+  }, 20000);
+  window.__AETHER_BOOT_WATCHDOG = timer;
+})();
+</script>
+
+</body>
+</html>
