@@ -470,12 +470,14 @@ jobs:
           done
           echo 'Generated vehicle engine configuration:'
           grep -nE 'PRESETS|engine:|let engine =|setWheelEngineForce' _site/src/core.mjs _site/src/physics.mjs
-          echo 'TEMPORARY SOURCE REVIEW: race start and opponent placement'
-          sed -n '180,225p' _site/src/main.mjs
-          grep -nE -C 7 'raceRivals|addRival|gap:|lane:' _site/src/main.mjs | head -320
-          echo 'TEMPORARY SOURCE REVIEW: vehicle / opponent colliders'
-          sed -n '20,105p' _site/src/physics.mjs
-          sed -n '105,175p' _site/src/physics.mjs
+          echo 'TEMPORARY SOURCE REVIEW: race grid definition'
+          grep -nE -C 20 'buildRivalGrid|startZ|rivalSpeed|difficulty|lane:' _site/src/core.mjs
+          echo 'TEMPORARY SOURCE REVIEW: main race start and opponents'
+          sed -n '186,218p' _site/src/main.mjs
+          echo 'TEMPORARY SOURCE REVIEW: opponent collider setup'
+          grep -nE -C 12 'addRival\(|ColliderDesc\.cuboid' _site/src/physics.mjs
+          echo 'TEMPORARY SOURCE REVIEW: physics vehicle/chassis'
+          sed -n '1,118p' _site/src/physics.mjs
           echo 'Running deterministic physics contract:'
           node _site/tests/physics-contract.cjs
 
