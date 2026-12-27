@@ -168,15 +168,7 @@ jobs:
           if source.count(old_keys) != 1:
               raise SystemExit('Expected one keyboard key-state mapping to normalize.')
           source = source.replace(old_keys, new_keys, 1)
-          old_touch = """function bindTouchControls() {
-            document.querySelectorAll('[data-control]').forEach((button) => {
-              const key = button.dataset.control;
-              const down = (event) => { event.preventDefault(); button.setPointerCapture?.(event.pointerId); touchState[key] = true; updateInput(); };
-              const up = (event) => { event.preventDefault(); touchState[key] = false; updateInput(); };
-              button.addEventListener('pointerdown', down);
-              for (const name of ['pointerup','pointercancel','lostpointercapture','pointerleave']) button.addEventListener(name, up);
-            });
-          }"""
+          import re
           new_touch = """function bindTouchControls() {
             document.querySelectorAll('[data-control]').forEach((button) => {
               const key = button.dataset.control;
@@ -202,9 +194,9 @@ jobs:
               button.addEventListener('contextmenu', (event) => event.preventDefault());
             });
           }"""
-          if source.count(old_touch) != 1:
-              raise SystemExit('Expected original touch control handler exactly once.')
-          source = source.replace(old_touch, new_touch, 1)
+          source, touch_count = re.subn(r"function bindTouchControls\\(\\) \\{.*?\\n\\}", lambda _: new_touch, source, count=1, flags=re.S)
+          if touch_count != 1:
+              raise SystemExit('Expected one touch handler to harden.')
           if 'window.__AETHER_CONTROL_STATE' not in source:
               source = source.replace('function bindTouchControls() {', "window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\n\nfunction bindTouchControls() {", 1)
           if "document.addEventListener('visibilitychange'" not in source:
