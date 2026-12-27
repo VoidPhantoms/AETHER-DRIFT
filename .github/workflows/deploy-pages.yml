@@ -224,7 +224,7 @@ jobs:
           import re
           path = Path('_site/src/scene.mjs')
           source = path.read_text()
-          pattern = r"  createMountains\\(\\) \\{.*?\\n  \\}\\n\\n  createForest\\(\\)"
+          pattern = r"  createMountains\(\) \{.*?\n  \}\n\n  createForest\(\)"
           replacement = """  createMountains() {
               const T = this.T;
               const group = new T.Group(); group.name = 'RIDGED_FRACTAL_TERRAIN';
@@ -274,8 +274,8 @@ jobs:
           source, count = re.subn(pattern, replacement, source, count=1, flags=re.S)
           if count != 1:
               raise SystemExit('Could not replace original mountain silhouettes with ridged terrain.')
-          old_calls = "    this.createMountains();\\n    this.createForest();"
-          new_calls = "    this.createMountains();\\n    this.createCloudscape();\\n    this.createForest();"
+          old_calls = "    this.createMountains();\n    this.createForest();"
+          new_calls = "    this.createMountains();\n    this.createCloudscape();\n    this.createForest();"
           if source.count(old_calls) != 1:
               raise SystemExit('Expected scene constructor mountain/forest call sequence.')
           source = source.replace(old_calls, new_calls, 1)
