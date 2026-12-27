@@ -237,12 +237,25 @@ jobs:
               source = source.replace(control_probe, control_probe + chr(10) + 'window.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;', 1)
           if "document.addEventListener('visibilitychange'" not in source:
               source = source.replace("  window.addEventListener('blur', () => { keys.clear(); resetInput(); });", "  window.addEventListener('blur', () => { keys.clear(); resetInput(); });\n  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetInput(); } });", 1)
+          frame_dt_old = '  const dt = clamp((now - lastFrame) / 1000, 0, 0.05);'
+          frame_dt_new = '  const dt = clamp((now - lastFrame) / 1000, 0, 0.5);'
+          if source.count(frame_dt_old) != 1:
+              raise SystemExit('Expected one render-frame delta clamp.')
+          source = source.replace(frame_dt_old, frame_dt_new, 1)
           if 'window.__AETHER_CONTROL_STATE' not in source or 'pointerleave' in source:
               raise SystemExit('Touch/keyboard control hardening did not apply correctly.')
           main.write_text(source)
 
           physics_path = Path('_site/src/physics.mjs')
           physics = physics_path.read_text()
+          # Preserve elapsed simulation time when expensive rendering drops frames.
+          old_frame_dt = '    const frameDt = clamp(dt, 0, 0.05);'
+          new_frame_dt = '    const frameDt = clamp(dt, 0, 0.5);'
+          old_accumulator = '    this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * 5);'
+          new_accumulator = '    this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * 30);'
+          if physics.count(old_frame_dt) != 1 or physics.count(old_accumulator) != 1:
+              raise SystemExit('Expected one fixed-step delta clamp and 5-step accumulator cap.')
+          physics = physics.replace(old_frame_dt, new_frame_dt, 1).replace(old_accumulator, new_accumulator, 1)
           engine_lines = [line for line in physics.splitlines() if 'let engine =' in line]
           if 'this.fixedStepCount = 0;' not in physics:
               physics = physics.replace('    this.accumulator = 0;', '    this.accumulator = 0;' + chr(10) + '    this.fixedStepCount = 0;', 1)
@@ -712,7 +725,7 @@ jobs:
                 const cp = sustainedDrive.checkpoints;
                 if (!cp['3'] || !cp['6'] || !cp['9'] || sustainedDrive.held.mode !== 'race' || sustainedDrive.held.paused ||
                     sustainedDrive.held.throttle !== 1 || sustainedDrive.held.engineForce < 100 ||
-                    sustainedDrive.held.fixedStepCount <= sustainedDrive.stepsStart + 120 ||
+                    sustainedDrive.held.fixedStepCount <= sustainedDrive.stepsStart + 300 ||
                     cp['6'].distance <= cp['3'].distance + 0.12 || cp['9'].distance <= cp['6'].distance + 0.12 ||
                     sustainedDrive.held.distance <= cp['9'].distance || sustainedDrive.released.throttle !== 0 ||
                     sustainedDrive.released.fixedStepCount <= sustainedDrive.held.fixedStepCount) {
