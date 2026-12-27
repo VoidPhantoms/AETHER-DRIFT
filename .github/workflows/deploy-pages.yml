@@ -62,6 +62,7 @@ jobs:
           set -euo pipefail
           python -m pip install --disable-pip-version-check -r requirements-tools.txt
           python -m py_compile tools/build_hypercar.py tools/prepare_assets.py tools/blender_studio.py tests/verify-assets.py
+          mkdir -p assets/models
           python tools/build_hypercar.py
           test -s assets/models/aether_gt_rs.glb
           python tools/prepare_assets.py
