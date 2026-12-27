@@ -297,6 +297,11 @@ jobs:
           if physics.count(old_frame_dt) != 1 or physics.count(old_accumulator) != 1:
               raise SystemExit('Expected one fixed-step delta clamp and 5-step accumulator cap.')
           physics = physics.replace(old_frame_dt, new_frame_dt, 1).replace(old_accumulator, new_accumulator, 1)
+          old_vehicle_query = '      this.controller.updateVehicle(this.world.integrationParameters.dt, this.R.QueryFilterFlags.EXCLUDE_DYNAMIC);'
+          new_vehicle_query = '      this.controller.updateVehicle(this.world.integrationParameters.dt, this.R.QueryFilterFlags.EXCLUDE_DYNAMIC, 0x00020002);'
+          if physics.count(old_vehicle_query) != 1:
+              raise SystemExit('Expected one vehicle raycast query for explicit ground-group filtering.')
+          physics = physics.replace(old_vehicle_query, new_vehicle_query, 1)
           engine_lines = [line for line in physics.splitlines() if 'let engine =' in line]
           if 'this.fixedStepCount = 0;' not in physics:
               physics = physics.replace('    this.accumulator = 0;', '    this.accumulator = 0;' + chr(10) + '    this.fixedStepCount = 0;', 1)
