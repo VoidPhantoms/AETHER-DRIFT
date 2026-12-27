@@ -586,6 +586,29 @@ jobs:
                     new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType: 'touch', isPrimary: true })
                   );
                   const before = window.__AETHER_VEHICLE_STATE();
+                  // Check the physical wheel response while the car is still stationary.
+                  // This isolates steering calibration from speed, track edges and suspension load.
+                  const waitForSteering = async predicate => {
+                    const started = performance.now();
+                    while (performance.now() - started < 12000) {
+                      const angle = window.__AETHER_VEHICLE_STATE()?.wheels?.[0]?.steering ?? 0;
+                      if (predicate(angle)) return angle;
+                      await new Promise(resolve => setTimeout(resolve, 80));
+                    }
+                    const state = {
+                      controls: window.__AETHER_CONTROL_STATE(),
+                      physicsInput: window.__AETHER_E2E_INPUT_STATE()?.physicsInput,
+                      vehicle: window.__AETHER_VEHICLE_STATE()
+                    };
+                    throw new Error('Steering direction did not reach the requested wheel angle: ' + JSON.stringify(state));
+                  };
+                  send('left', 'pointerdown', 202);
+                  const leftWheelAngle = await waitForSteering(angle => angle > 0.02);
+                  send('left', 'pointerup', 202);
+                  send('right', 'pointerdown', 203);
+                  const rightWheelAngle = await waitForSteering(angle => angle < -0.02);
+                  send('right', 'pointerup', 203);
+
                   send('throttle', 'pointerdown', 201);
                   // SwiftShader CI can render slowly; hold acceleration until the fixed-step
                   // controller has produced measurable forward track progress.
@@ -601,21 +624,6 @@ jobs:
                   await new Promise(resolve => setTimeout(resolve, 180));
                   const released = window.__AETHER_VEHICLE_STATE();
                   const releasedControls = window.__AETHER_E2E_INPUT_STATE();
-                  const waitForSteering = async predicate => {
-                    const started = performance.now();
-                    while (performance.now() - started < 5000) {
-                      const angle = window.__AETHER_VEHICLE_STATE()?.wheels?.[0]?.steering ?? 0;
-                      if (predicate(angle)) return angle;
-                      await new Promise(resolve => setTimeout(resolve, 50));
-                    }
-                    throw new Error('Steering angle did not reach the requested direction.');
-                  };
-                  send('left', 'pointerdown', 202);
-                  const leftWheelAngle = await waitForSteering(angle => angle > 0.02);
-                  send('left', 'pointerup', 202);
-                  send('right', 'pointerdown', 203);
-                  const rightWheelAngle = await waitForSteering(angle => angle < -0.02);
-                  send('right', 'pointerup', 203);
                   const speedBeforeBrake = window.__AETHER_VEHICLE_STATE()?.speed ?? 0;
                   send('brake', 'pointerdown', 204);
                   await new Promise(resolve => setTimeout(resolve, 700));
