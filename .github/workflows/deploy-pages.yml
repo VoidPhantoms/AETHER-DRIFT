@@ -470,12 +470,12 @@ jobs:
           done
           echo 'Generated vehicle engine configuration:'
           grep -nE 'PRESETS|engine:|let engine =|setWheelEngineForce' _site/src/core.mjs _site/src/physics.mjs
-          echo 'TEMPORARY SOURCE REVIEW: graphics cost and fixed time step'
-          grep -nE -C 6 'renderer|setQuality|setPixelRatio|pixelRatio|shadowMap|EffectComposer|bloom|setSize|toneMapping|antialias' _site/src/scene.mjs | head -360
-          sed -n '1,85p' _site/src/core.mjs
-          grep -nE -C 5 'function frame|const dt = clamp|requestAnimationFrame' _site/src/main.mjs
-          echo 'TEMPORARY SOURCE REVIEW: physics step'
-          sed -n '115,185p' _site/src/physics.mjs
+          echo 'TEMPORARY SOURCE REVIEW: race start and opponent placement'
+          sed -n '180,225p' _site/src/main.mjs
+          grep -nE -C 7 'raceRivals|addRival|gap:|lane:' _site/src/main.mjs | head -320
+          echo 'TEMPORARY SOURCE REVIEW: vehicle / opponent colliders'
+          sed -n '20,105p' _site/src/physics.mjs
+          sed -n '105,175p' _site/src/physics.mjs
           echo 'Running deterministic physics contract:'
           node _site/tests/physics-contract.cjs
 
