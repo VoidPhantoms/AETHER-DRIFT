@@ -165,12 +165,12 @@ jobs:
               raise SystemExit('Ground collider assertion point missing.')
           test = test.replace(edge_assert, seam_assert, 1)
           old_sensor_method = '  setRestitution(value) { this.settings.restitution = value; return this; }'
-          new_sensor_method = old_sensor_method + chr(10) + '  setCollisionGroups(value) { this.settings.collisionGroups = value; return this; }'
+          new_sensor_method = old_sensor_method + chr(10) + '  setSolverGroups(value) { this.settings.solverGroups = value; return this; }'
           if test.count(old_sensor_method) != 1:
               raise SystemExit('Test collider descriptor needs collision-group support.')
           test = test.replace(old_sensor_method, new_sensor_method, 1)
-          sensor_assert = "  assert.equal(physics.world.colliders[0].desc.settings.sensor, true, 'continuous ground must be raycast-only, not a chassis contact surface');"
-          test = test.replace(sensor_assert, "  assert.equal(physics.world.colliders[0].desc.settings.collisionGroups, 0x00020002, 'ground query surface must exclude chassis contacts while remaining raycastable');" + chr(10) + "  assert.equal(physics.world.colliders[physics.world.colliders.length - 1].desc.settings.collisionGroups, 0x0001FFFD, 'player chassis must ignore ground but retain collision with barriers and opponents');")
+          solver_assert = "  assert.equal(physics.world.colliders[0].desc.settings.solverGroups, 0x00020002, 'ground must remain queryable but be excluded from chassis contact solving');" + chr(10) + "  assert.equal(physics.world.colliders[physics.world.colliders.length - 1].desc.settings.solverGroups, 0x0001FFFD, 'player chassis solver group must reject ground contact while retaining other contacts');"
+          test = test.replace(new_world_count, new_world_count + chr(10) + solver_assert, 1)
           finite_force = "  assert(physics.controller.engine.every(Number.isFinite), 'wheel engine forces must remain finite');"
           positive_force = finite_force + chr(10) + "  assert(physics.controller.engine.every(v => v > 0), 'forward throttle must apply positive wheel force');"
           if test.count(finite_force) != 1:
@@ -278,12 +278,12 @@ jobs:
           physics_lines.insert(floor_body[0], '      // Continuous ground collider supports all suspension rays; only edge rails are segmented.')
           physics = chr(10).join(physics_lines) + chr(10)
           ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03), ground);"
-          filtered_ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03).setCollisionGroups(0x00020002), ground);"
+          filtered_ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03).setSolverGroups(0x00020002), ground);"
           if physics.count(ground_line) != 1:
               raise SystemExit('Expected one continuous ground collider for collision filtering.')
           physics = physics.replace(ground_line, filtered_ground_line, 1)
           old_chassis_groups = '        .setRestitution(0.045),'
-          new_chassis_groups = '        .setRestitution(0.045).setCollisionGroups(0x0001FFFD),'
+          new_chassis_groups = '        .setRestitution(0.045).setSolverGroups(0x0001FFFD),'
           if physics.count(old_chassis_groups) != 1:
               raise SystemExit('Expected one player chassis collider material chain.')
           physics = physics.replace(old_chassis_groups, new_chassis_groups, 1)
@@ -297,11 +297,6 @@ jobs:
           if physics.count(old_frame_dt) != 1 or physics.count(old_accumulator) != 1:
               raise SystemExit('Expected one fixed-step delta clamp and 5-step accumulator cap.')
           physics = physics.replace(old_frame_dt, new_frame_dt, 1).replace(old_accumulator, new_accumulator, 1)
-          old_vehicle_query = '      this.controller.updateVehicle(this.world.integrationParameters.dt, this.R.QueryFilterFlags.EXCLUDE_DYNAMIC);'
-          new_vehicle_query = '      this.controller.updateVehicle(this.world.integrationParameters.dt, this.R.QueryFilterFlags.EXCLUDE_DYNAMIC, 0xFFFFFFFF);'
-          if physics.count(old_vehicle_query) != 1:
-              raise SystemExit('Expected one vehicle raycast query for explicit ground-group filtering.')
-          physics = physics.replace(old_vehicle_query, new_vehicle_query, 1)
           engine_lines = [line for line in physics.splitlines() if 'let engine =' in line]
           if 'this.fixedStepCount = 0;' not in physics:
               physics = physics.replace('    this.accumulator = 0;', '    this.accumulator = 0;' + chr(10) + '    this.fixedStepCount = 0;', 1)
