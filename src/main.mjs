@@ -357,6 +357,11 @@ if (e2eEnabled) {
   window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });
   window.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;
   window.__AETHER_E2E_INPUT_STATE = () => ({ ...touchState, ...input, touchThrottle: touchState.throttle, physicsInput: physics?.input ? { ...physics.input } : null });
+  window.__AETHER_E2E_SET_VELOCITY = (velocity) => {
+    if (!physics?.body || !velocity || ![velocity.x, velocity.y, velocity.z].every(Number.isFinite)) return false;
+    physics.body.setLinvel({ x: velocity.x, y: velocity.y, z: velocity.z }, true);
+    return true;
+  };
   window.__AETHER_DEBUG_STATE = () => ({
     mode, paused, finishing, raceClock, boostHeld, input: { ...input }, touch: { ...touchState },
     physicsInput: physics?.input ? { ...physics.input } : null,
