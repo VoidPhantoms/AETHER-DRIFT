@@ -395,6 +395,8 @@ jobs:
           done
           echo 'Generated vehicle engine configuration:'
           grep -nE 'PRESETS|engine:|let engine =|setWheelEngineForce' _site/src/core.mjs _site/src/physics.mjs
+          echo 'TEMPORARY SOURCE REVIEW: physics.mjs'
+          sed -n '1,320p' _site/src/physics.mjs
           echo 'Running deterministic physics contract:'
           node _site/tests/physics-contract.cjs
 
