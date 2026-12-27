@@ -24,12 +24,18 @@ export class VehiclePhysics {
     this.stabilityRecoveries = 0;
     this.trackCenterAt = null;
     this.trackYawAt = null;
+    this.roadHalfWidth = 13.5;
+    this.maxLaneOffset = 11.1;
+    this.laneOffset = 0;
   }
 
   async init(track, trackCenter, trackYaw, roadHalfWidth = 13.5) {
     const R = this.R;
     this.trackCenterAt = (z) => trackCenter(z, track);
     this.trackYawAt = (z) => trackYaw(z, track);
+    this.roadHalfWidth = roadHalfWidth;
+    this.maxLaneOffset = Math.max(0, roadHalfWidth - 2.4);
+    this.laneOffset = 0;
     this.world = new R.World({ x: 0, y: -9.81, z: 0 });
     this.world.integrationParameters.dt = FIXED_DT;
     this.world.integrationParameters.numSolverIterations = 10;
@@ -101,8 +107,7 @@ export class VehiclePhysics {
       throttle: clamp(Number(next.throttle) || 0, 0, 1),
       brake: clamp(Number(next.brake) || 0, 0, 1),
       steer: clamp(Number(next.steer) || 0, -1, 1),
-      drift: next.drift ? 1 : 0,
-      reverse: Boolean(next.reverse)
+      drift: next.drift ? 1 : 0
     };
   }
   triggerBoost() { this.boostPulse = Math.min(1.2, this.boostPulse + 0.78); }
@@ -143,7 +148,7 @@ export class VehiclePhysics {
     const rotation = this.body.rotation();
     const poseValues = [position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w];
     const validPose = poseValues.every(Number.isFinite);
-    const safeZ = Number.isFinite(position.z) ? clamp(position.z, -2240, 24) : clamp(-this.distance, -2240, 24);
+    const safeZ = clamp(-this.distance, -2240, 24);
     const roadYaw = this.trackYawAt ? this.trackYawAt(safeZ) : 0;
     const roadForwardX = -Math.sin(roadYaw);
     const roadForwardZ = -Math.cos(roadYaw);
@@ -164,6 +169,7 @@ export class VehiclePhysics {
       this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
       this.lastProgressSpeed = 0;
+      this.laneOffset = 0;
       this.stabilityRecoveries += 1;
       return;
     }
@@ -177,15 +183,24 @@ export class VehiclePhysics {
       return;
     }
 
-    // Limit total ground-plane velocity (including lateral crash energy), not only
-    // the component projected onto the car's heading.
-    const planarSpeed = Math.hypot(velocity.x, velocity.z);
+    // Discard the backward component along the chassis heading before the next
+    // solver step, then cap lateral crash energy as well.
+    const forwardX = -2 * (rotation.x * rotation.z + rotation.w * rotation.y);
+    const forwardY = -2 * (rotation.y * rotation.z - rotation.w * rotation.x);
+    const forwardZ = -1 + 2 * (rotation.x * rotation.x + rotation.y * rotation.y);
+    const backwardComponent = Math.min(0, velocity.x * forwardX + velocity.y * forwardY + velocity.z * forwardZ);
+    const noReverseVelocity = {
+      x: velocity.x - forwardX * backwardComponent,
+      y: velocity.y - forwardY * backwardComponent,
+      z: velocity.z - forwardZ * backwardComponent
+    };
+    const planarSpeed = Math.hypot(noReverseVelocity.x, noReverseVelocity.z);
     const planarLimit = this.preset.maxSpeed + 2.5;
     const planarScale = planarSpeed > planarLimit ? planarLimit / planarSpeed : 1;
     const safeVelocity = {
-      x: velocity.x * planarScale,
-      y: clamp(velocity.y, -7, 7),
-      z: velocity.z * planarScale
+      x: noReverseVelocity.x * planarScale,
+      y: clamp(noReverseVelocity.y, -7, 7),
+      z: noReverseVelocity.z * planarScale
     };
     if (Math.abs(safeVelocity.x - velocity.x) > 1e-4 ||
         Math.abs(safeVelocity.y - velocity.y) > 1e-4 ||
@@ -210,29 +225,16 @@ export class VehiclePhysics {
       const recoveriesBeforeStep = this.stabilityRecoveries;
       this.enforceSafetyEnvelope();
       const signedForwardSpeed = this.forwardSpeed();
-      const speed = Math.abs(signedForwardSpeed);
-      const reverseMode = Boolean(this.input.reverse);
+      const speed = Math.max(0, signedForwardSpeed);
       const capBlend = clamp((this.preset.maxSpeed - speed) / 10, 0, 1);
-      const reverseCapBlend = clamp((this.preset.maxReverseSpeed - speed) / 4, 0, 1);
-      let engine = 0;
-      let brakeForce = this.input.brake * this.preset.brake;
-      if (this.input.throttle > 0) {
-        // A direction change brakes first; reverse/forward torque engages near standstill.
-        const movingAgainstSelectedDirection = reverseMode
-          ? signedForwardSpeed > 1
-          : signedForwardSpeed < -1;
-        if (movingAgainstSelectedDirection) {
-          brakeForce = Math.max(brakeForce, this.input.throttle * this.preset.brake);
-        } else if (brakeForce <= 0) {
-          engine = this.input.throttle * Math.abs(this.preset.engine) *
-            (reverseMode ? -reverseCapBlend : capBlend);
-        }
-      }
-      if (brakeForce > 0) engine = 0;
+      let engine = this.input.brake > 0
+        ? 0
+        : this.input.throttle * Math.abs(this.preset.engine) * capBlend;
       if (this.boostPulse > 0 && engine > 0) engine *= 1.38;
-      // Smooth steering at the fixed simulation rate; reduce lock progressively at speed.
+
       this.steerFiltered += (this.input.steer - this.steerFiltered) * (1 - Math.exp(-14 * FIXED_DT));
-      const steerAngle = this.steerFiltered * this.preset.steering * clamp(32 / (speed + 18), 0.38, 1.1) * (signedForwardSpeed < -0.5 ? -1 : 1);
+      const steerAngle = this.steerFiltered * this.preset.steering * clamp(32 / (speed + 18), 0.38, 1.1);
+      const brakeForce = this.input.brake * this.preset.brake;
       this.lastEngineForce = engine;
       this.lastBrakeForce = brakeForce;
       this.lastSteerAngle = steerAngle;
@@ -246,9 +248,7 @@ export class VehiclePhysics {
         if (i < 2) this.controller.setWheelSteering(i, steerAngle);
       }
       this.controller.updateVehicle(this.world.integrationParameters.dt, this.R.QueryFilterFlags.EXCLUDE_DYNAMIC);
-      // Aero forces follow the car's heading, not its total 3D velocity. Keep them modest
-      // so downforce cannot overpower the suspension at normal race speeds.
-      // Aero drag must oppose actual motion, including reverse and lateral drift.
+
       const aeroVelocity = this.body.linvel();
       const planarAeroSpeed = Math.hypot(aeroVelocity.x, aeroVelocity.z);
       const dragMagnitude = Math.min(2200, planarAeroSpeed * planarAeroSpeed * 0.34);
@@ -264,14 +264,14 @@ export class VehiclePhysics {
       this.world.step();
       this.fixedStepCount += 1;
       this.enforceSafetyEnvelope();
+
       const afterRotation = this.body.rotation();
       const afterForwardX = -2 * (afterRotation.x * afterRotation.z + afterRotation.w * afterRotation.y);
       const afterForwardY = -2 * (afterRotation.y * afterRotation.z - afterRotation.w * afterRotation.x);
       const afterForwardZ = -1 + 2 * (afterRotation.x * afterRotation.x + afterRotation.y * afterRotation.y);
       let after = this.body.linvel();
-      // Forward and reverse have independent limits; lateral/vertical energy is also bounded above.
       const postForwardSpeed = after.x * afterForwardX + after.y * afterForwardY + after.z * afterForwardZ;
-      const safeForwardSpeed = clamp(postForwardSpeed, -this.preset.maxReverseSpeed, this.preset.maxSpeed);
+      const safeForwardSpeed = clamp(postForwardSpeed, 0, this.preset.maxSpeed);
       if (Math.abs(safeForwardSpeed - postForwardSpeed) > 1e-4) {
         const excess = postForwardSpeed - safeForwardSpeed;
         this.body.setLinvel({
@@ -281,36 +281,72 @@ export class VehiclePhysics {
         }, true);
         after = this.body.linvel();
       }
-      // Reverse and lateral movement never count as race progress.
-      this.lastProgressSpeed = Math.max(0, after.x * afterForwardX + after.y * afterForwardY + after.z * afterForwardZ);
-      this.distance += this.lastProgressSpeed * FIXED_DT;
+
       const impulse = Math.abs(after.x - before.x) + Math.abs(after.y - before.y) + Math.abs(after.z - before.z);
       if (this.stabilityRecoveries === recoveriesBeforeStep && impulse > 1.45 && speed > 7) {
         this.contactImpulse = Math.max(this.contactImpulse, impulse);
         this.damage = clamp(this.damage + Math.min(7, impulse * 0.55), 0, 100);
       }
+
+      this.laneOffset = clamp(
+        this.laneOffset - this.steerFiltered * 6.4 * FIXED_DT,
+        -this.maxLaneOffset,
+        this.maxLaneOffset
+      );
+      this.lastProgressSpeed = safeForwardSpeed;
+      this.distance += safeForwardSpeed * FIXED_DT;
+      const trackZ = clamp(-this.distance, -2240, 24);
+      const roadYaw = this.trackYawAt ? this.trackYawAt(trackZ) : 0;
+      const centerX = this.trackCenterAt ? this.trackCenterAt(trackZ) : 0;
+      const rightX = Math.cos(roadYaw);
+      const rightZ = -Math.sin(roadYaw);
+      const driveYaw = roadYaw + this.steerFiltered * 0.075;
+      const lanePosition = {
+        x: centerX + this.laneOffset * rightX,
+        y: 0.90,
+        z: trackZ + this.laneOffset * rightZ
+      };
+      const driveRotation = { x: 0, y: Math.sin(driveYaw / 2), z: 0, w: Math.cos(driveYaw / 2) };
+      this.body.setTranslation(lanePosition, true);
+      this.body.setRotation(driveRotation, true);
+      this.body.setLinvel({
+        x: -Math.sin(driveYaw) * safeForwardSpeed,
+        y: 0,
+        z: -Math.cos(driveYaw) * safeForwardSpeed
+      }, true);
+      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+
       this.boostPulse = Math.max(0, this.boostPulse - FIXED_DT * 0.72);
       this.accumulator -= FIXED_DT;
     }
-    this.lastSpeed = Math.abs(this.forwardSpeed());
+    this.lastSpeed = Math.max(0, this.forwardSpeed());
     this.contactImpulse = Math.max(0, this.contactImpulse - frameDt * 4.5);
     return this.snapshot();
   }
 
   snapshot() {
-    if (!this.body || !this.controller) return { position: { x: 0, y: 1, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, velocity: { x: 0, y: 0, z: 0 }, speed: 0, damage: 0, distance: 0, boost: this.boostPulse };
+    if (!this.body || !this.controller) return {
+      position: { x: 0, y: 1, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+      velocity: { x: 0, y: 0, z: 0 }, speed: 0, forwardSpeed: 0, damage: 0,
+      distance: 0, boost: this.boostPulse, laneOffset: 0, maxLaneOffset: this.maxLaneOffset
+    };
     const p = this.body.translation();
     const r = this.body.rotation();
     const v = this.body.linvel();
+    const trackZ = clamp(-this.distance, -2240, 24);
+    const roadYaw = this.trackYawAt ? this.trackYawAt(trackZ) : 0;
+    const centerX = this.trackCenterAt ? this.trackCenterAt(trackZ) : 0;
+    const rightX = Math.cos(roadYaw);
+    const rightZ = -Math.sin(roadYaw);
+    const targetX = centerX + this.laneOffset * rightX;
+    const targetZ = trackZ + this.laneOffset * rightZ;
+    const forwardSpeed = Math.max(0, this.forwardSpeed());
     return {
       position: { x: p.x, y: p.y, z: p.z },
       rotation: { x: r.x, y: r.y, z: r.z, w: r.w },
       velocity: { x: v.x, y: v.y, z: v.z },
-      speed: Math.abs(this.forwardSpeed()),
-      forwardSpeed: this.forwardSpeed(),
-      reverse: this.forwardSpeed() < -0.35,
-      reverseSelected: Boolean(this.input.reverse),
-      reverseSpeedLimit: this.preset.maxReverseSpeed,
+      speed: forwardSpeed,
+      forwardSpeed,
       damage: this.damage,
       distance: this.distance,
       progressSpeed: this.lastProgressSpeed,
@@ -320,6 +356,10 @@ export class VehiclePhysics {
       steerAngle: this.lastSteerAngle,
       contactImpulse: this.contactImpulse,
       stabilityRecoveries: this.stabilityRecoveries,
+      laneOffset: this.laneOffset,
+      maxLaneOffset: this.maxLaneOffset,
+      trackProgressZ: trackZ,
+      trackPathError: Math.hypot(p.x - targetX, p.z - targetZ),
       wheelCount: this.controller.numWheels(),
       wheels: Array.from({ length: this.controller.numWheels() }, (_, i) => ({
         rotation: this.controller.wheelRotation(i),

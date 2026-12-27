@@ -8,13 +8,12 @@ A cinematic, real-time 3D hypercar racer by VOIDPHANTOMS. The project is designe
 |---|---|---|---|
 | Throttle | W / ↑ | Hold THROTTLE | RT |
 | Brake | S / ↓ | Hold BRAKE | LT |
-| Reverse | R + W | REV + THROTTLE | Y + RT |
 | Steer left / right | A / D or ← / → | LEFT / RIGHT | Left stick |
 | Drift | C | DRIFT | A |
 | Nitro | Shift / X | N₂O | B |
 | Pause / resume | P / Esc | Pause button | Menu / Start |
 
-Touch controls support independent pointers, so throttle can be held while steering with another finger, or REV can be held with throttle for reversing. Brake remains a separate control. Focus loss and tab changes release all controls.
+Touch controls support independent pointers, so throttle can be held while steering with another finger. The car follows the road curve automatically; steering changes lanes without allowing backward movement. Focus loss and tab changes release all controls.
 
 ## Build and verify
 

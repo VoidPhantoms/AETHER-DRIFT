@@ -104,22 +104,32 @@ class World {
   assert.deepEqual(physics.body.linvel(), { x: 0, y: 0, z: 0 },
     'non-finite physics velocity must be cleared');
   physics.body.setRotation({ x: 0, y: 0, z: 0, w: 1 });
-  physics.body.setTranslation({ x: 0, y: 0.96, z: 0 });
-  physics.body.setLinvel({ x: 0, y: 0, z: -0.15 });
-  physics.setInput({ throttle: 1, brake: 0, steer: 0, drift: false, reverse: true });
+  physics.body.setTranslation({ x: 0, y: 0.90, z: 0 });
+  physics.body.setLinvel({ x: 0, y: 0, z: 1421 });
+  physics.steerFiltered = 0;
+  physics.enforceSafetyEnvelope();
+  assert(physics.forwardSpeed() >= -0.001, 'backward collision velocity must be removed');
+
+  physics.body.setLinvel({ x: 0, y: 0, z: -20 });
+  physics.setInput({ throttle: 1, brake: 0, steer: 1, drift: false, reverse: true });
+  const initialDistance = physics.distance;
+  for (let i = 0; i < 120; i += 1) physics.step(1 / 60);
+  const leftLane = physics.snapshot();
+  assert(leftLane.laneOffset < -1, 'left steering must move the car across the track');
+  assert(Math.abs(leftLane.laneOffset) <= leftLane.maxLaneOffset + 0.001, 'lane offset must stay inside the road boundary');
+  assert(leftLane.trackPathError < 0.001, 'vehicle position must remain on the track spline');
+  assert(leftLane.distance > initialDistance, 'race progress must remain forward-only');
+
+  physics.setInput({ throttle: 1, brake: 0, steer: -1, drift: false });
+  for (let i = 0; i < 120; i += 1) physics.step(1 / 60);
+  const rightLane = physics.snapshot();
+  assert(rightLane.laneOffset > leftLane.laneOffset + 1, 'right steering must move the car in the other direction');
+  assert(rightLane.trackPathError < 0.001, 'right lane movement must remain on the track spline');
+
+  physics.setInput({ throttle: 0, brake: 1, steer: 0, drift: false });
   physics.step(1 / 60);
-  assert(physics.lastEngineForce < 0, 'separate reverse input must engage negative engine torque');
-  assert.equal(physics.lastBrakeForce, 0, 'reverse from standstill must not apply service braking');
-  physics.setInput({ throttle: 0, brake: 1, steer: 0, drift: false, reverse: false });
-  physics.step(1 / 60);
-  assert.equal(physics.lastEngineForce, 0, 'service brake must never request reverse engine torque');
-  assert(physics.lastBrakeForce > 0, 'service brake must remain a braking force');
-  physics.body.setLinvel({ x: 0, y: 0, z: 30 });
-  physics.body.forces = [];
-  physics.step(1 / 60);
-  assert(Math.abs(physics.forwardSpeed()) <= physics.preset.maxReverseSpeed + 0.01,
-    'reverse motion must obey its independent speed limit');
-  assert(physics.body.forces[0].z < 0,
-    'aerodynamic drag must oppose reverse velocity rather than accelerate it');
-  console.log('PASS stability contract: chassis envelope, recovery, separate reverse input and service braking');
+  assert.equal(physics.lastEngineForce, 0, 'braking must disable drive torque');
+  assert(physics.lastBrakeForce > 0, 'service brake remains independent');
+  assert(!Object.hasOwn(physics.input, 'reverse'), 'the input model must not expose reverse gear');
+  console.log('PASS stability contract: chassis envelope, forward-only spline lanes and independent braking');
 })().catch(error => { console.error(error); process.exitCode = 1; });

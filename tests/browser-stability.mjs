@@ -84,44 +84,52 @@ async function main() {
       throw new Error(`Pro forward progress stopped in the 5.6–10s window: ${JSON.stringify(samples)}`);
     }
 
-    // At near-zero speed, hold REV and THROTTLE together to request reverse motion.
     await page.evaluate(() => {
-      window.__AETHER_E2E_SET_VELOCITY({ x: 0, y: 0, z: -0.15 });
-      document.querySelector('[data-control="reverse"]').dispatchEvent(new PointerEvent('pointerdown', {
-        bubbles: true, cancelable: true, pointerId: 912, pointerType: 'touch', isPrimary: true
-      }));
-      document.querySelector('[data-control="throttle"]').dispatchEvent(new PointerEvent('pointerdown', {
-        bubbles: true, cancelable: true, pointerId: 913, pointerType: 'touch', isPrimary: true
+      window.__AETHER_E2E_SET_LANE_OFFSET(0);
+      window.__AETHER_E2E_SET_VELOCITY({ x: 0, y: 0, z: -20 });
+      document.querySelector('[data-control="left"]').dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, cancelable: true, pointerId: 921, pointerType: 'touch', isPrimary: true
       }));
     });
     await page.waitForFunction(() => {
-      const vehicle = window.__AETHER_DEBUG_STATE()?.vehicle;
-      return vehicle && vehicle.engineForce < -0.1 && vehicle.brakeForce === 0 &&
-        vehicle.forwardSpeed < -0.35 && vehicle.reverse === true;
-    }, null, { timeout: 3000 });
-    const reverse = await page.evaluate(() => window.__AETHER_DEBUG_STATE().vehicle);
-    if (reverse.speed > reverse.reverseSpeedLimit + 0.25) {
-      throw new Error(`Reverse speed exceeded its preset limit: ${JSON.stringify(reverse)}`);
+      const lane = window.__AETHER_DEBUG_STATE()?.vehicle?.laneOffset;
+      return Number.isFinite(lane) && lane < -1.2;
+    }, null, { timeout: 4000 });
+    await page.evaluate(() => document.querySelector('[data-control="left"]').dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true, cancelable: true, pointerId: 921, pointerType: 'touch', isPrimary: true
+    })));
+    const leftLane = await page.evaluate(() => window.__AETHER_DEBUG_STATE().vehicle);
+    if (Math.abs(leftLane.laneOffset) > leftLane.maxLaneOffset + 0.1 || leftLane.trackPathError > 0.02) {
+      throw new Error(`Left lane change left the track: ${JSON.stringify(leftLane)}`);
     }
-    await page.evaluate(() => {
-      document.querySelector('[data-control="reverse"]').dispatchEvent(new PointerEvent('pointerup', {
-        bubbles: true, cancelable: true, pointerId: 912, pointerType: 'touch', isPrimary: true
-      }));
-      document.querySelector('[data-control="throttle"]').dispatchEvent(new PointerEvent('pointerup', {
-        bubbles: true, cancelable: true, pointerId: 913, pointerType: 'touch', isPrimary: true
-      }));
-      window.__AETHER_E2E_SET_VELOCITY({ x: 0, y: 0, z: 1421 });
-    });
+
+    await page.evaluate(() => document.querySelector('[data-control="right"]').dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, cancelable: true, pointerId: 922, pointerType: 'touch', isPrimary: true
+    })));
+    await page.waitForFunction((initial) => {
+      const lane = window.__AETHER_DEBUG_STATE()?.vehicle?.laneOffset;
+      return Number.isFinite(lane) && lane > initial + 1.2;
+    }, leftLane.laneOffset, { timeout: 4000 });
+    await page.evaluate(() => document.querySelector('[data-control="right"]').dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true, cancelable: true, pointerId: 922, pointerType: 'touch', isPrimary: true
+    })));
+    const rightLane = await page.evaluate(() => window.__AETHER_DEBUG_STATE().vehicle);
+    if (Math.abs(rightLane.laneOffset) > rightLane.maxLaneOffset + 0.1 || rightLane.trackPathError > 0.02) {
+      throw new Error(`Right lane change left the track: ${JSON.stringify(rightLane)}`);
+    }
+
+    await page.evaluate(() => window.__AETHER_E2E_SET_VELOCITY({ x: 0, y: 0, z: 1421 }));
     await page.waitForTimeout(180);
     const guarded = await page.evaluate(() => window.__AETHER_DEBUG_STATE());
     const guardedPlanar = Math.hypot(guarded.vehicle.velocity.x, guarded.vehicle.velocity.z);
-    if (guardedPlanar > guarded.vehicle.reverseSpeedLimit + 0.75 ||
-        Math.abs(guarded.vehicle.forwardSpeed) > guarded.vehicle.reverseSpeedLimit + 0.75 ||
-        guarded.vehicle.position.y > 1.8) {
-      throw new Error(`1421 m/s reverse runaway was not contained: ${JSON.stringify(guarded.vehicle)}`);
+    if (guarded.vehicle.forwardSpeed < -0.05 || guarded.vehicle.speed < 0 ||
+        guarded.vehicle.progressSpeed < 0 || guarded.vehicle.forwardSpeed > guarded.speedLimit + 0.25 ||
+        Math.abs(guarded.vehicle.laneOffset) > guarded.vehicle.maxLaneOffset + 0.1 ||
+        guarded.vehicle.trackPathError > 0.02 || guardedPlanar > guarded.speedLimit + 2.75) {
+      throw new Error(`Backward impulse or track departure was not contained: ${JSON.stringify(guarded.vehicle)}`);
     }
     if (errors.length) throw new Error(`Browser errors: ${errors.join('; ')}`);
-    console.log(`PASS Pro stability window (5.6s / 7.1s / 10s), upright pose, brake-to-reverse and 1421 m/s reverse containment: ${JSON.stringify({ samples, reverseSpeed: reverse.speed, guardedPlanar, stabilityRecoveries: guarded.vehicle.stabilityRecoveries })}`);
+    console.log(`PASS forward-only driving, spline lane changes, 5.6–10s acceleration window and backward-impulse containment: ${JSON.stringify({ samples, leftLane: leftLane.laneOffset, rightLane: rightLane.laneOffset, guardedPlanar, stabilityRecoveries: guarded.vehicle.stabilityRecoveries })}`);
     await context.close();
   } finally {
     await browser?.close().catch(() => {});
