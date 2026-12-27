@@ -164,6 +164,13 @@ jobs:
           if test.count(edge_assert) != 1:
               raise SystemExit('Ground collider assertion point missing.')
           test = test.replace(edge_assert, seam_assert, 1)
+          old_sensor_method = '  setRestitution(value) { this.settings.restitution = value; return this; }'
+          new_sensor_method = old_sensor_method + chr(10) + '  setSensor(value) { this.settings.sensor = value; return this; }'
+          if test.count(old_sensor_method) != 1:
+              raise SystemExit('Test collider descriptor needs the Rapier sensor method.')
+          test = test.replace(old_sensor_method, new_sensor_method, 1)
+          sensor_assert = "  assert.equal(physics.world.colliders[0].desc.settings.sensor, true, 'continuous ground must be raycast-only, not a chassis contact surface');"
+          test = test.replace(new_world_count, new_world_count + chr(10) + sensor_assert, 1)
           finite_force = "  assert(physics.controller.engine.every(Number.isFinite), 'wheel engine forces must remain finite');"
           positive_force = finite_force + chr(10) + "  assert(physics.controller.engine.every(v => v > 0), 'forward throttle must apply positive wheel force');"
           if test.count(finite_force) != 1:
@@ -235,7 +242,7 @@ jobs:
               source = source.replace(bind_marker, input_probe + chr(10) + bind_marker, 1)
           if source.count(input_probe) != 1:
               raise SystemExit('Input-state diagnostic probe must exist exactly once.')
-          debug_probe = 'window.__AETHER_DEBUG_STATE = () => ({ mode, paused, finishing, raceClock, input: { ...input }, touch: { ...touchState }, physicsInput: physics?.input ? { ...physics.input } : null, vehicle: physics?.snapshot() || null, fixedStepCount: physics?.fixedStepCount ?? 0, rivals: raceRivals.map(r => ({ gap: r.gap, lane: r.lane, speed: r.speed })) });'
+          debug_probe = 'window.__AETHER_DEBUG_STATE = () => ({ mode, paused, finishing, raceClock, input: { ...input }, touch: { ...touchState }, physicsInput: physics?.input ? { ...physics.input } : null, vehicle: physics?.snapshot() || null, fixedStepCount: physics?.fixedStepCount ?? 0, mass: physics?.body?.mass?.() ?? null, suspension: physics?.controller ? Array.from({ length: physics.controller.numWheels() }, (_, i) => ({ force: physics.controller.wheelSuspensionForce(i), stiffness: physics.controller.wheelSuspensionStiffness(i), maxForce: physics.controller.wheelMaxSuspensionForce(i), length: physics.controller.wheelSuspensionLength(i), travel: physics.controller.wheelMaxSuspensionTravel(i) })) : [], rivals: raceRivals.map(r => ({ gap: r.gap, lane: r.lane, speed: r.speed })) });'
           if debug_probe not in source:
               source = source.replace(input_probe, input_probe + chr(10) + debug_probe, 1)
           if source.count(debug_probe) != 1:
@@ -270,6 +277,11 @@ jobs:
               del physics_lines[line_index]
           physics_lines.insert(floor_body[0], '      // Continuous ground collider supports all suspension rays; only edge rails are segmented.')
           physics = chr(10).join(physics_lines) + chr(10)
+          ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03), ground);"
+          sensor_ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03).setSensor(true), ground);"
+          if physics.count(ground_line) != 1:
+              raise SystemExit('Expected one continuous ground collider to convert to a raycast-only sensor.')
+          physics = physics.replace(ground_line, sensor_ground_line, 1)
           if 'roadHalfWidth, 0.09, 9.35' in physics or 'const floor = this.world.createRigidBody' in physics:
               raise SystemExit('Segmented track floor collider remains active.')
           # Preserve elapsed simulation time when expensive rendering drops frames.
@@ -803,7 +815,7 @@ jobs:
                       engineForce: held.vehicle?.engineForce ?? 0, distance: held.vehicle?.distance ?? 0,
                       speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0,
                       fixedStepCount: held.fixedStepCount, collisionImpulse: held.vehicle?.contactImpulse ?? 0,
-                      position: held.vehicle?.position ?? null, velocity: held.vehicle?.velocity ?? null, wheelContacts: held.vehicle?.wheels?.filter(w => w.inContact).length ?? 0 },
+                      position: held.vehicle?.position ?? null, velocity: held.vehicle?.velocity ?? null, wheelContacts: held.vehicle?.wheels?.filter(w => w.inContact).length ?? 0, mass: held.mass, suspension: held.suspension },
                     released: { throttle: released.physicsInput?.throttle ?? null, engineForce: released.vehicle?.engineForce ?? 0,
                       fixedStepCount: released.fixedStepCount } };
                 });
