@@ -336,6 +336,16 @@ jobs:
           echo 'Generated vehicle engine configuration:'
           grep -nE 'PRESETS|engine:|let engine =|setWheelEngineForce' _site/src/core.mjs _site/src/physics.mjs
           echo 'Running deterministic physics contract:'
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('_site/tests/physics-contract.cjs')
+          s=p.read_text()
+          marker='  physics.step(1 / 30);\\n  assert(physics.snapshot().speed > 0'
+          replacement='  physics.step(1 / 30);\\n  console.log("PHYSICS_DIAG", { input: physics.input, preset: physics.preset, wheelForces: physics.controller.engine, controllerSpeed: physics.controller.speed, snapshot: physics.snapshot() });\\n  assert(physics.snapshot().speed > 0'
+          if s.count(marker) != 1:
+              raise SystemExit('Physics diagnostic insertion point not unique.')
+          p.write_text(s.replace(marker, replacement, 1))
+          PY
           node _site/tests/physics-contract.cjs
 
           # Enforce the HTML hidden state after all component display declarations.
