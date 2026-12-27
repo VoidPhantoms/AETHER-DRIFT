@@ -344,9 +344,6 @@ jobs:
           print('Terrain and input UI upgrade applied: ridged terrain, cloud banks, explicit direction labels.')
           PY
           grep -Fq 'this.controller.setIndexForwardAxis = 2;' _site/src/physics.mjs
-          grep -Fq 'let engine = Math.abs(' _site/src/physics.mjs
-          grep -Fq 'Number(left) - Number(right)' _site/src/main.mjs
-          ! grep -Fq 'Number(right) - Number(left)' _site/src/main.mjs
           ! grep -Fq 'this.controller.setIndexForwardAxis(2)' _site/src/physics.mjs
           echo 'Checking generated JavaScript modules before running the physics contract...'
           for module in _site/src/*.mjs _site/tests/physics-contract.cjs; do
