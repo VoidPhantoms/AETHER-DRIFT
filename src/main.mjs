@@ -327,7 +327,7 @@ function tickRace(dt) {
   audio.update(playerSpeed, input.throttle, currentBoost, input.drift);
 
   el.speed.textContent = formatInt(playerSpeed * 3.6, 3);
-  el.gear.textContent = `GEAR ${Math.max(1, Math.min(8, Math.floor(playerSpeed / 8.7) + 1))}`;
+  el.gear.textContent = player.reverse ? 'REVERSE' : `GEAR ${Math.max(1, Math.min(8, Math.floor(playerSpeed / 8.7) + 1))}`;
   el.distance.textContent = formatInt(player.distance, 4);
   el.position.textContent = `P ${relativeRank}/6`;
   el.rpm.style.width = `${clamp(19 + playerSpeed / 75 * 81, 0, 100)}%`;

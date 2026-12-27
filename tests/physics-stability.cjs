@@ -102,5 +102,16 @@ class World {
   physics.enforceSafetyEnvelope();
   assert.deepEqual(physics.body.linvel(), { x: 0, y: 0, z: 0 },
     'non-finite physics velocity must be cleared');
-  console.log('PASS stability contract: yaw-only chassis, launch clamp, reverse/roll recovery and non-finite velocity guard');
+  physics.body.setRotation({ x: 0, y: 0, z: 0, w: 1 });
+  physics.body.setTranslation({ x: 0, y: 0.96, z: 0 });
+  physics.body.setLinvel({ x: 0, y: 0, z: -0.15 });
+  physics.setInput({ throttle: 0, brake: 1, steer: 0, drift: false });
+  physics.step(1 / 60);
+  assert(physics.lastEngineForce < 0, 'held brake near zero must engage reverse engine force');
+  assert.equal(physics.lastBrakeForce, 0, 'reverse engine force must release service braking');
+  physics.body.setLinvel({ x: 0, y: 0, z: 30 });
+  physics.step(1 / 60);
+  assert(Math.abs(physics.forwardSpeed()) <= physics.preset.maxReverseSpeed + 0.01,
+    'reverse motion must obey its independent speed limit');
+  console.log('PASS stability contract: yaw-only chassis, launch clamp, recovery, brake-to-reverse and reverse-speed limit');
 })().catch(error => { console.error(error); process.exitCode = 1; });

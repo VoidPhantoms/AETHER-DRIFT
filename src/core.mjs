@@ -28,9 +28,9 @@ export const SKINS = {
 };
 
 export const PRESETS = {
-  rookie: { name: 'ROOKIE', engine: 5600, brake: 1450, steering: 0.33, grip: 3.5, driftGrip: 1.25, maxSpeed: 62 },
-  pro: { name: 'PRO', engine: 7000, brake: 1900, steering: 0.37, grip: 3.1, driftGrip: 0.92, maxSpeed: 72 },
-  elite: { name: 'ELITE', engine: 8400, brake: 2450, steering: 0.43, grip: 2.8, driftGrip: 0.72, maxSpeed: 82 }
+  rookie: { name: 'ROOKIE', engine: 5600, brake: 1450, steering: 0.33, grip: 3.5, driftGrip: 1.25, maxSpeed: 62, maxReverseSpeed: 14 },
+  pro: { name: 'PRO', engine: 7000, brake: 1900, steering: 0.37, grip: 3.1, driftGrip: 0.92, maxSpeed: 72, maxReverseSpeed: 18 },
+  elite: { name: 'ELITE', engine: 8400, brake: 2450, steering: 0.43, grip: 2.8, driftGrip: 0.72, maxSpeed: 82, maxReverseSpeed: 20 }
 };
 
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
