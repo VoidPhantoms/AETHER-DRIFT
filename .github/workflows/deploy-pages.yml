@@ -641,7 +641,7 @@ jobs:
                   };
                 });
                 if (driving.speedAfterThrottle < 0.02 || driving.distanceDelta < 0.08 || driving.progressSpeed <= 0 ||
-                    driving.leftWheelAngle >= 0 || driving.rightWheelAngle <= 0 || driving.contactWheels < 2 ||
+                    driving.leftWheelAngle <= 0 || driving.rightWheelAngle >= 0 || driving.contactWheels < 2 ||
                     driving.engineForceAfterThrottle < 100 || driving.physicsThrottleAfterRelease !== 0 || driving.touchThrottleAfterRelease !== false ||
                     driving.brakeForce <= 0 || driving.physicsBrakeDuringBrake !== 1 || driving.speedAfterBrake >= driving.speedBeforeBrake) {
                   throw new Error('Live vehicle control test failed: ' + JSON.stringify(driving));
