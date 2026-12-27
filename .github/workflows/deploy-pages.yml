@@ -170,7 +170,7 @@ jobs:
               raise SystemExit('Test collider descriptor needs collision-group support.')
           test = test.replace(old_sensor_method, new_sensor_method, 1)
           sensor_assert = "  assert.equal(physics.world.colliders[0].desc.settings.sensor, true, 'continuous ground must be raycast-only, not a chassis contact surface');"
-          test = test.replace(sensor_assert, "  assert.equal(physics.world.colliders[0].desc.settings.collisionGroups, 0x00020002, 'ground query surface must exclude chassis contacts while remaining raycastable');\\n  assert.equal(physics.world.colliders[physics.world.colliders.length - 1].desc.settings.collisionGroups, 0x0001FFFD, 'player chassis must ignore ground but retain collision with barriers and opponents');")
+          test = test.replace(sensor_assert, "  assert.equal(physics.world.colliders[0].desc.settings.collisionGroups, 0x00020002, 'ground query surface must exclude chassis contacts while remaining raycastable');" + chr(10) + "  assert.equal(physics.world.colliders[physics.world.colliders.length - 1].desc.settings.collisionGroups, 0x0001FFFD, 'player chassis must ignore ground but retain collision with barriers and opponents');")
           new_sensor_method = old_sensor_method + chr(10) + '  setSensor(value) { this.settings.sensor = value; return this; }'
           if test.count(old_sensor_method) != 1:
               raise SystemExit('Test collider descriptor needs the Rapier sensor method.')
@@ -289,7 +289,7 @@ jobs:
               raise SystemExit('Expected one continuous ground collider for collision filtering.')
           physics = physics.replace(ground_line, filtered_ground_line, 1)
           old_chassis_groups = '        .setRestitution(0.045),'
-          new_chassis_groups = '        .setRestitution(0.045)\\n        .setCollisionGroups(0x0001FFFD),'
+          new_chassis_groups = '        .setRestitution(0.045),' + chr(10) + '        .setCollisionGroups(0x0001FFFD),'
           if physics.count(old_chassis_groups) != 1:
               raise SystemExit('Expected one player chassis collider material chain.')
           physics = physics.replace(old_chassis_groups, new_chassis_groups, 1)
