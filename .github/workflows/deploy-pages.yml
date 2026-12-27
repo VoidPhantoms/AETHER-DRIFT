@@ -185,6 +185,9 @@ jobs:
           source = source.replace(before_line, before_line + chr(10) + "  await page.evaluate((value) => { window.__AETHER_E2E_BRAKE_REFERENCE = value; }, before);", 1)
           source = source.replace(brake_predicate, browser_predicate, 1)
           source_path.write_text(source)
+          marker_index = source.index('Forward distance did not keep increasing')
+          print('FORWARD DISTANCE ASSERTION CONTEXT:')
+          print(source[max(0, marker_index - 1600):marker_index + 240])
           print('Isolated sustained-drive test and fixed browser-side brake baseline.')
           PY
 
