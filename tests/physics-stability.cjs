@@ -125,11 +125,15 @@ class World {
   assert(leftLane.speed > 15 && leftLane.progressSpeed > 15,
     'held throttle must produce predictable forward acceleration independent of body velocity');
 
-  const forwardBeforeImpulse = physics.forwardSpeed();
+  const distanceBeforeImpulse = physics.distance;
   physics.body.setLinvel({ x: 0, y: 0, z: 1421 });
   physics.enforceSafetyEnvelope();
-  assert.equal(physics.forwardSpeed(), forwardBeforeImpulse,
-    'a 1421 m/s backward collision impulse must not change track speed');
+  assert.equal(physics.forwardSpeed(), 0,
+    'a 1421 m/s backward collision impulse must stop progress rather than reverse the car');
+  assert.equal(physics.lastProgressSpeed, 0,
+    'a backward impulse must not be counted as forward progress');
+  assert.equal(physics.distance, distanceBeforeImpulse,
+    'a backward impulse must not advance the race distance');
   assert(Math.hypot(physics.body.linvel().x, physics.body.linvel().z) <= physics.preset.maxSpeed + 2.501,
     'runaway chassis velocity must be capped');
 
