@@ -114,7 +114,10 @@ class World {
     'extreme backward impulses must be bounded before affecting the next frame');
   assert(physics.forwardSpeed() >= 0, 'race progress speed must never become negative');
 
-  physics.body.setLinvel({ x: 0, y: 0, z: -20 });
+  // The arcade track speed is authoritative; seed it directly rather than
+  // injecting a rigid-body velocity that syncBodyToTrack intentionally overwrites.
+  physics.speedMps = 20;
+  physics.syncBodyToTrack();
   physics.setInput({ throttle: 1, brake: 0, steer: 1, drift: false, reverse: true });
   const initialDistance = physics.distance;
   for (let i = 0; i < 120; i += 1) physics.step(1 / 60);
@@ -138,6 +141,8 @@ class World {
   assert(Math.hypot(physics.body.linvel().x, physics.body.linvel().z) <= physics.preset.maxSpeed + 2.501,
     'runaway chassis velocity must be capped');
 
+  physics.speedMps = 20;
+  physics.syncBodyToTrack();
   physics.setInput({ throttle: 1, brake: 0, steer: -1, drift: false });
   for (let i = 0; i < 120; i += 1) physics.step(1 / 60);
   const rightLane = physics.snapshot();
