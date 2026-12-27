@@ -241,8 +241,10 @@ export class VehiclePhysics {
       this.lastProgressSpeed = 0;
       this.lateralSpeed = 0;
     }
-    const lateralVelocity = velocity.x * frame.sideX + velocity.z * frame.sideZ;
-    this.lateralSpeed = clamp(lateralVelocity, -8, 8);
+    // Lateral speed is track-relative controller state. The body velocity above
+    // was synchronized before the solver step, so copying it back here would erase
+    // this frame's steering input. Lane position remains collision-bounded below.
+    this.lateralSpeed = clamp(this.lateralSpeed, -8, 8);
     // Forward speed is an independent arcade state, never copied from solver velocity.
     this.syncBodyToTrack();
   }
