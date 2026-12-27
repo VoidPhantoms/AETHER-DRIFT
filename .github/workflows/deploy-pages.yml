@@ -238,7 +238,7 @@ jobs:
           if "document.addEventListener('visibilitychange'" not in source:
               source = source.replace("  window.addEventListener('blur', () => { keys.clear(); resetInput(); });", "  window.addEventListener('blur', () => { keys.clear(); resetInput(); });\n  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetInput(); } });", 1)
           frame_dt_old = '  const dt = clamp((now - lastFrame) / 1000, 0, 0.05);'
-          frame_dt_new = '  const dt = clamp((now - lastFrame) / 1000, 0, 0.5);'
+          frame_dt_new = '  const dt = clamp((now - lastFrame) / 1000, 0, 1.0);'
           if source.count(frame_dt_old) != 1:
               raise SystemExit('Expected one render-frame delta clamp.')
           source = source.replace(frame_dt_old, frame_dt_new, 1)
@@ -250,9 +250,9 @@ jobs:
           physics = physics_path.read_text()
           # Preserve elapsed simulation time when expensive rendering drops frames.
           old_frame_dt = '    const frameDt = clamp(dt, 0, 0.05);'
-          new_frame_dt = '    const frameDt = clamp(dt, 0, 0.5);'
+          new_frame_dt = '    const frameDt = clamp(dt, 0, 1.0);'
           old_accumulator = '    this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * 5);'
-          new_accumulator = '    this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * 30);'
+          new_accumulator = '    this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * 60);'
           if physics.count(old_frame_dt) != 1 or physics.count(old_accumulator) != 1:
               raise SystemExit('Expected one fixed-step delta clamp and 5-step accumulator cap.')
           physics = physics.replace(old_frame_dt, new_frame_dt, 1).replace(old_accumulator, new_accumulator, 1)
