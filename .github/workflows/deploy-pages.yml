@@ -470,12 +470,15 @@ jobs:
                   throw new Error('Touch control contract failed: ' + JSON.stringify(controls));
                 }
                 console.log('PASS tablet-portrait: left/right direction and multi-touch hold/release.');
-                const keyboard = await page.evaluate(() => {
+                const keyboard = await page.evaluate(async () => {
                   const send = (type, key) => document.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
+                  const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                   send('keydown', 'ArrowLeft');
+                  await nextFrame();
                   const left = window.__AETHER_CONTROL_STATE().steer;
                   send('keyup', 'ArrowLeft');
                   send('keydown', 'ArrowRight');
+                  await nextFrame();
                   const right = window.__AETHER_CONTROL_STATE().steer;
                   send('keyup', 'ArrowRight');
                   return { left, right };
