@@ -226,7 +226,7 @@ jobs:
           physics_path.write_text(physics.replace(old_steer, new_steer, 1))
           physics = physics_path.read_text()
           if 'this.lastEngineForce = 0;' not in physics:
-              physics = physics.replace('    this.steerFiltered = 0;', '    this.steerFiltered = 0;\\n    this.lastEngineForce = 0;\\n    this.lastBrakeForce = 0;\\n    this.lastSteerAngle = 0;', 1)
+              physics = physics.replace('    this.steerFiltered = 0;', '    this.steerFiltered = 0;\n    this.lastEngineForce = 0;\n    this.lastBrakeForce = 0;\n    this.lastSteerAngle = 0;', 1)
           if 'engineForce: this.lastEngineForce' not in physics:
               physics = physics.replace('      boost: this.boostPulse,', '      boost: this.boostPulse,\\n      engineForce: this.lastEngineForce,\\n      brakeForce: this.lastBrakeForce,\\n      steerAngle: this.lastSteerAngle,', 1)
           physics_path.write_text(physics)
@@ -520,7 +520,9 @@ jobs:
                     rightWheelAngle: right?.wheels?.[0]?.steering ?? 0,
                     speedAfterBrake: braked?.speed ?? 0,
                     contactWheels: accelerated?.wheels?.filter(w => w.inContact).length ?? 0,
-                    position: accelerated?.position ?? null,\n                    engineForce: accelerated?.engineForce ?? 0,\n                    brakeForce: braked?.brakeForce ?? 0
+                    position: accelerated?.position ?? null,
+                    engineForce: accelerated?.engineForce ?? 0,
+                    brakeForce: braked?.brakeForce ?? 0
                   };
                 });
                 if (driving.speedAfterThrottle < 0.02 || driving.leftWheelAngle >= 0 || driving.rightWheelAngle <= 0 || driving.contactWheels < 2 || driving.engineForce > -100 || driving.brakeForce <= 0) {
