@@ -202,11 +202,11 @@ jobs:
           if touch_count != 1:
               raise SystemExit('Expected one touch handler to harden.')
           if 'window.__AETHER_CONTROL_STATE' not in source:
-              source = source.replace('function bindTouchControls() {', "window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\\n\\nfunction bindTouchControls() {", 1)
+              source = source.replace('function bindTouchControls() {', "window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\n\nfunction bindTouchControls() {", 1)
           control_probe = 'window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });'
           if source.count(control_probe) != 1:
               raise SystemExit('Expected one input diagnostic probe after control patch.')
-          source = source.replace(control_probe, control_probe + "\\nwindow.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;", 1)
+          source = source.replace(control_probe, control_probe + "\nwindow.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;", 1)
           if "document.addEventListener('visibilitychange'" not in source:
               source = source.replace("  window.addEventListener('blur', () => { keys.clear(); resetInput(); });", "  window.addEventListener('blur', () => { keys.clear(); resetInput(); });\n  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetInput(); } });", 1)
           if 'window.__AETHER_CONTROL_STATE' not in source or 'pointerleave' in source:
