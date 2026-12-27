@@ -338,13 +338,13 @@ jobs:
           echo 'Running deterministic physics contract:'
           python3 - <<'PY'
           from pathlib import Path
-          p=Path('_site/tests/physics-contract.cjs')
-          s=p.read_text()
-          marker='  physics.step(1 / 30);\\n  assert(physics.snapshot().speed > 0'
-          replacement='  physics.step(1 / 30);\\n  console.log("PHYSICS_DIAG", { input: physics.input, preset: physics.preset, wheelForces: physics.controller.engine, controllerSpeed: physics.controller.speed, snapshot: physics.snapshot() });\\n  assert(physics.snapshot().speed > 0'
-          if s.count(marker) != 1:
-              raise SystemExit('Physics diagnostic insertion point not unique.')
-          p.write_text(s.replace(marker, replacement, 1))
+          p = Path('_site/tests/physics-contract.cjs')
+          lines = p.read_text().splitlines()
+          hits = [i for i, line in enumerate(lines) if line.strip() == 'physics.step(1 / 30);']
+          if len(hits) != 1:
+              raise SystemExit(f'Expected one physics first-step insertion point, got {len(hits)}.')
+          lines.insert(hits[0] + 1, '  console.log("PHYSICS_DIAG", JSON.stringify({ input: physics.input, preset: physics.preset, wheelForces: physics.controller.engine, controllerSpeed: physics.controller.speed, snapshot: physics.snapshot() }));')
+          p.write_text('\\n'.join(lines) + '\\n')
           PY
           node _site/tests/physics-contract.cjs
 
