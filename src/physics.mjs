@@ -184,10 +184,9 @@ export class VehiclePhysics {
     }
 
     // Discard the backward component along the chassis heading before the next
-    // solver step, then cap lateral crash energy as well.
-    const forwardX = -2 * (rotation.x * rotation.z + rotation.w * rotation.y);
+    // solver step, then cap lateral crash energy as well. forwardX/forwardZ were
+    // calculated above for the road-heading check.
     const forwardY = -2 * (rotation.y * rotation.z - rotation.w * rotation.x);
-    const forwardZ = -1 + 2 * (rotation.x * rotation.x + rotation.y * rotation.y);
     const backwardComponent = Math.min(0, velocity.x * forwardX + velocity.y * forwardY + velocity.z * forwardZ);
     const noReverseVelocity = {
       x: velocity.x - forwardX * backwardComponent,
