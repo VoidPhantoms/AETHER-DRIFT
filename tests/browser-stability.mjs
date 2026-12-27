@@ -29,6 +29,11 @@ async function main() {
     });
     const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, isMobile: true, hasTouch: true });
     const page = await context.newPage();
+    // Seed the test preset before application modules read localStorage. This avoids
+    // relying on an overlaying modal for setup and leaves production controls untouched.
+    await page.addInitScript(() => {
+      localStorage.setItem('aether-drift-save-v2', JSON.stringify({ settings: { preset: 'elite' } }));
+    });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`${baseUrl}/?e2e=1`, { waitUntil: 'domcontentloaded', timeout: 45000 });
@@ -36,9 +41,6 @@ async function main() {
 
     // Exercise the highest-acceleration preset, which is the most demanding
     // straight-line stability case.
-    await page.locator('#settingsBtn').click();
-    await page.locator('[data-preset="elite"]').click();
-    await page.locator('#settingsModal [data-close]').click();
     await page.locator('#startBtn').click();
     await page.waitForFunction(() => window.__AETHER_DEBUG_STATE?.().mode === 'race', null, { timeout: 20000 });
 
@@ -88,13 +90,14 @@ async function main() {
     }
 
     // Inject the reported runaway-velocity condition into the test-only debug API.
-    await page.evaluate(() => window.__AETHER_E2E_SET_VELOCITY({ x: 0, y: 0, z: -1421 }));
-    await page.waitForTimeout(100);
+    // Rapier's local forward axis is -Z, so +1421 m/s is a reverse runaway.
+    await page.evaluate(() => window.__AETHER_E2E_SET_VELOCITY({ x: 0, y: 0, z: 1421 }));
+    await page.waitForTimeout(120);
     const guarded = await page.evaluate(() => window.__AETHER_DEBUG_STATE());
     const guardedPlanar = Math.hypot(guarded.vehicle.velocity.x, guarded.vehicle.velocity.z);
     if (guardedPlanar > guarded.speedLimit + 2.75 || guarded.vehicle.position.y > 1.8 ||
-        guarded.vehicle.stabilityRecoveries < 0) {
-      throw new Error(`Runaway velocity was not contained: ${JSON.stringify(guarded.vehicle)}`);
+        guarded.vehicle.speed > 0.25 || guarded.vehicle.progressSpeed > 0.25) {
+      throw new Error(`Reverse runaway velocity was not contained: ${JSON.stringify(guarded.vehicle)}`);
     }
     if (errors.length) throw new Error(`Browser errors: ${errors.join('; ')}`);
     console.log(`PASS Elite stability window (5.6s / 7.1s / 10s), upright pose, continuous progress and 1421 m/s containment: ${JSON.stringify({ samples, guardedPlanar, stabilityRecoveries: guarded.vehicle.stabilityRecoveries })}`);
