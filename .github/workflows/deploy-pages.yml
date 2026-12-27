@@ -507,7 +507,7 @@ jobs:
                     while (performance.now() - started < 5000) {
                       const angle = window.__AETHER_VEHICLE_STATE()?.wheels?.[0]?.steering ?? 0;
                       if (predicate(angle)) return angle;
-                      await new Promise(resolve => requestAnimationFrame(resolve));
+                      await new Promise(resolve => setTimeout(resolve, 50));
                     }
                     throw new Error('Steering angle did not reach the requested direction.');
                   };
