@@ -228,7 +228,7 @@ jobs:
           if 'this.lastEngineForce = 0;' not in physics:
               physics = physics.replace('    this.steerFiltered = 0;', '    this.steerFiltered = 0;\n    this.lastEngineForce = 0;\n    this.lastBrakeForce = 0;\n    this.lastSteerAngle = 0;', 1)
           if 'engineForce: this.lastEngineForce' not in physics:
-              physics = physics.replace('      boost: this.boostPulse,', '      boost: this.boostPulse,\\n      engineForce: this.lastEngineForce,\\n      brakeForce: this.lastBrakeForce,\\n      steerAngle: this.lastSteerAngle,', 1)
+              physics = physics.replace('      boost: this.boostPulse,', '      boost: this.boostPulse,\n      engineForce: this.lastEngineForce,\n      brakeForce: this.lastBrakeForce,\n      steerAngle: this.lastSteerAngle,', 1)
           physics_path.write_text(physics)
           print('Control upgrade applied: left/right signs unified, pointer capture fixed, steering smoothed.')
           PY
