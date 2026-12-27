@@ -174,8 +174,18 @@ jobs:
             }
           '''
           source = source[:open_at + 1] + reset + source[open_at + 1:]
+
+          # waitFor serializes its predicate into the browser page. Pass the baseline
+          # speed through page state instead of closing over Node's local variable.
+          before_line = "  const before = await page.evaluate(() => window.__AETHER_VEHICLE_STATE().speed);"
+          brake_predicate = "    return debug.vehicle.brakeForce > 0 && debug.vehicle.speed < before - 0.05;"
+          browser_predicate = "    return debug.vehicle.brakeForce > 0 && debug.vehicle.speed < window.__AETHER_E2E_BRAKE_REFERENCE - 0.05;"
+          if source.count(before_line) != 1 or source.count(brake_predicate) != 1:
+              raise SystemExit('Expected exactly one braking baseline and one deceleration predicate.')
+          source = source.replace(before_line, before_line + "\\n  await page.evaluate((value) => { window.__AETHER_E2E_BRAKE_REFERENCE = value; }, before);", 1)
+          source = source.replace(brake_predicate, browser_predicate, 1)
           source_path.write_text(source)
-          print('Isolated sustained-drive physics test from prior steering tests.')
+          print('Isolated sustained-drive test and fixed browser-side brake baseline.')
           PY
 
       - name: Run real-browser controls, physics and graphics acceptance
