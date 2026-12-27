@@ -280,7 +280,18 @@ jobs:
               raise SystemExit('Expected scene constructor mountain/forest call sequence.')
           source = source.replace(old_calls, new_calls, 1)
           path.write_text(source)
-          print('Terrain upgrade applied: deterministic five-octave ridged terrain and 54 instanced cloud forms.')
+
+          html_path = Path('_site/index.html')
+          html = html_path.read_text()
+          html = html.replace('<kbd>A / D</kbd><b>STEER</b><small>Progressive steering with tyre grip and chassis inertia.</small>', '<kbd>A / D · ◀ / ▶</kbd><b>STEER</b><small>Left turns left; right turns right. Hold to steer smoothly.</small>')
+          html = html.replace('<button type="button" data-control="left" aria-label="Steer left">‹</button><button type="button" data-control="right" aria-label="Steer right">›</button>', '<button type="button" data-control="left" aria-label="Steer left">◀</button><button type="button" data-control="right" aria-label="Steer right">▶</button>')
+          html = html.replace('W / ↑ THROTTLE · A / D STEER · C DRIFT · SHIFT NITRO', 'W / ↑ ACCELERATE · A / ← LEFT · D / → RIGHT · S / ↓ BRAKE · C DRIFT · SHIFT / X NITRO')
+          html_path.write_text(html)
+          css_path = Path('_site/styles.css')
+          css = css_path.read_text()
+          css = css.replace('.race-touch button{border:1px solid', '.race-touch button{user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;border:1px solid')
+          css_path.write_text(css)
+          print('Terrain and input UI upgrade applied: ridged terrain, cloud banks, explicit direction labels.')
           PY
           grep -Fq 'this.controller.setIndexForwardAxis = 2;' _site/src/physics.mjs
           ! grep -Fq 'this.controller.setIndexForwardAxis(2)' _site/src/physics.mjs
