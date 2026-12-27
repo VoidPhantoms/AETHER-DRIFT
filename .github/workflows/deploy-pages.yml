@@ -182,7 +182,7 @@ jobs:
           browser_predicate = "    return debug.vehicle.brakeForce > 0 && debug.vehicle.speed < window.__AETHER_E2E_BRAKE_REFERENCE - 0.05;"
           if source.count(before_line) != 1 or source.count(brake_predicate) != 1:
               raise SystemExit('Expected exactly one braking baseline and one deceleration predicate.')
-          source = source.replace(before_line, before_line + "\\n  await page.evaluate((value) => { window.__AETHER_E2E_BRAKE_REFERENCE = value; }, before);", 1)
+          source = source.replace(before_line, before_line + chr(10) + "  await page.evaluate((value) => { window.__AETHER_E2E_BRAKE_REFERENCE = value; }, before);", 1)
           source = source.replace(brake_predicate, browser_predicate, 1)
           source_path.write_text(source)
           print('Isolated sustained-drive test and fixed browser-side brake baseline.')
