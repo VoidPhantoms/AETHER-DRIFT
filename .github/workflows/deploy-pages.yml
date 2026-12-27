@@ -159,6 +159,18 @@ jobs:
           if test.count(old_world_count) != 1:
               raise SystemExit('Physics collider-count contract does not match expected baseline.')
           test = test.replace(old_world_count, new_world_count, 1)
+          old_restitution_method = '  setRestitution(value) { this.settings.restitution = value; return this; }'
+          new_restitution_method = old_restitution_method + chr(10) + '  setSolverGroups(value) { this.settings.solverGroups = value; return this; }'
+          if test.count(old_restitution_method) != 1:
+              raise SystemExit('Physics test descriptor is missing solver-group support.')
+          test = test.replace(old_restitution_method, new_restitution_method, 1)
+          solver_asserts = "  assert.equal(physics.world.colliders[0].desc.settings.solverGroups, 0x00020002, 'ground solver filter must exclude chassis contact solving while preserving ray queries');" + chr(10)
+          solver_asserts += "  const roadColliders = physics.world.colliders.filter(c => c.desc.dimensions?.[0] === 13.5 && c.desc.dimensions?.[1] === 0.09 && c.desc.dimensions?.[2] === 9.35);" + chr(10)
+          solver_asserts += "  assert.equal(roadColliders.length, 126, 'all curved road strips must remain for the wheel raycasts');" + chr(10)
+          solver_asserts += "  assert(roadColliders.every(c => c.desc.settings.solverGroups === 0x00020002), 'all road strips must skip chassis contact solving');" + chr(10)
+          solver_asserts += "  assert.deepEqual(physics.world.colliders.at(-1).desc.dimensions, [1.03, 0.62, 2.12], 'player chassis hitbox remains full-size');" + chr(10)
+          solver_asserts += "  assert.equal(physics.world.colliders.at(-1).desc.settings.solverGroups, 0x0001FFFD, 'chassis solver filter must still allow barrier and opponent contacts');"
+          test = test.replace(new_world_count, new_world_count + chr(10) + solver_asserts, 1)
           edge_assert = "  assert.equal(physics.world.colliders[0].desc.dimensions[0], 22, 'ground support must be constrained so the car can leave the course');"
           seam_assert = edge_assert + chr(10) + "  assert.equal(physics.world.colliders.filter(c => c.desc.dimensions?.[0] === 13.5 && c.desc.dimensions?.[1] === 0.09 && c.desc.dimensions?.[2] === 9.35).length, 126, 'curved road strips must remain present and overlapping');" + chr(10) + "  assert.equal(physics.world.colliders.filter(c => c.desc.dimensions?.[0] === 0.22 && c.desc.dimensions?.[1] === 0.54 && c.desc.dimensions?.[2] === 9.5).length, 252, 'all 126 track sections must retain paired solid edge barriers');" + chr(10) + "  assert.deepEqual(physics.world.colliders[physics.world.colliders.length - 1].desc.dimensions, [1.03, 0.30, 2.12], 'player chassis underbody collision shape must maintain road clearance');"
           if test.count(edge_assert) != 1:
@@ -258,13 +270,22 @@ jobs:
 
           physics_path = Path('_site/src/physics.mjs')
           physics = physics_path.read_text()
-          # Keep the original curved road collision strips and reduce only the hidden
-          # chassis collider height so it cannot scrape the road when the suspension compresses.
-          old_chassis_shape = 'R.ColliderDesc.cuboid(1.03, 0.62, 2.12)' + chr(10) + '        .setDensity(260)'
-          new_chassis_shape = 'R.ColliderDesc.cuboid(1.03, 0.30, 2.12)' + chr(10) + '        .setDensity(260)'
-          if physics.count(old_chassis_shape) != 1:
-              raise SystemExit('Expected one player chassis collider geometry.')
-          physics = physics.replace(old_chassis_shape, new_chassis_shape, 1)
+          # Keep all road strips queryable by the wheel rays, but filter their chassis contact solver.
+          ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03), ground);"
+          solver_ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03).setSolverGroups(0x00020002), ground);"
+          if physics.count(ground_line) != 1:
+              raise SystemExit('Expected one continuous ground plane.')
+          physics = physics.replace(ground_line, solver_ground_line, 1)
+          road_line = "      this.world.createCollider(R.ColliderDesc.cuboid(roadHalfWidth, 0.09, 9.35).setFriction(1.6).setRestitution(0.02), floor);"
+          solver_road_line = "      this.world.createCollider(R.ColliderDesc.cuboid(roadHalfWidth, 0.09, 9.35).setFriction(1.6).setRestitution(0.02).setSolverGroups(0x00020002), floor);"
+          if physics.count(road_line) != 1:
+              raise SystemExit('Expected one curved road collider statement in the segment loop.')
+          physics = physics.replace(road_line, solver_road_line, 1)
+          old_chassis_solver = '        .setRestitution(0.045),'
+          new_chassis_solver = '        .setRestitution(0.045).setSolverGroups(0x0001FFFD),'
+          if physics.count(old_chassis_solver) != 1:
+              raise SystemExit('Expected one player chassis collider material chain.')
+          physics = physics.replace(old_chassis_solver, new_chassis_solver, 1)
           # Preserve elapsed simulation time when expensive rendering drops frames.
           old_frame_dt = '    const frameDt = clamp(dt, 0, 0.05);'
           new_frame_dt = '    const frameDt = clamp(dt, 0, 1.0);'
