@@ -258,7 +258,7 @@ jobs:
               raise SystemExit('Expected exactly one track-floor body and collider statement.')
           for line_index in sorted([floor_body[0], floor_collider[0]], reverse=True):
               del physics_lines[line_index]
-          physics_lines.insert(floor_body[0], '      # Continuous ground collider supports all suspension rays; only edge rails are segmented.')
+          physics_lines.insert(floor_body[0], '      // Continuous ground collider supports all suspension rays; only edge rails are segmented.')
           physics = chr(10).join(physics_lines) + chr(10)
           if 'roadHalfWidth, 0.09, 9.35' in physics or 'const floor = this.world.createRigidBody' in physics:
               raise SystemExit('Segmented track floor collider remains active.')
