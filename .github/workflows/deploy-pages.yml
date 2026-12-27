@@ -225,6 +225,11 @@ jobs:
               source = source.replace(bind_marker, input_probe + chr(10) + bind_marker, 1)
           if source.count(input_probe) != 1:
               raise SystemExit('Input-state diagnostic probe must exist exactly once.')
+          debug_probe = 'window.__AETHER_DEBUG_STATE = () => ({ mode, paused, finishing, raceClock, input: { ...input }, touch: { ...touchState }, physicsInput: physics?.input ? { ...physics.input } : null, vehicle: physics?.snapshot() || null, fixedStepCount: physics?.fixedStepCount ?? 0, rivals: raceRivals.map(r => ({ gap: r.gap, lane: r.lane, speed: r.speed })) });'
+          if debug_probe not in source:
+              source = source.replace(input_probe, input_probe + chr(10) + debug_probe, 1)
+          if source.count(debug_probe) != 1:
+              raise SystemExit('Race/physics diagnostic probe must exist exactly once.')
           if 'window.__AETHER_VEHICLE_STATE' not in source:
               control_probe = 'window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });'
               if source.count(control_probe) != 1:
@@ -239,6 +244,12 @@ jobs:
           physics_path = Path('_site/src/physics.mjs')
           physics = physics_path.read_text()
           engine_lines = [line for line in physics.splitlines() if 'let engine =' in line]
+          if 'this.fixedStepCount = 0;' not in physics:
+              physics = physics.replace('    this.accumulator = 0;', '    this.accumulator = 0;' + chr(10) + '    this.fixedStepCount = 0;', 1)
+          if 'this.fixedStepCount += 1;' not in physics:
+              if physics.count('      this.world.step();') != 1:
+                  raise SystemExit('Expected exactly one Rapier world.step() call.')
+              physics = physics.replace('      this.world.step();', '      this.world.step();' + chr(10) + '      this.fixedStepCount += 1;', 1)
           if len(engine_lines) != 1:
               raise SystemExit(f'Expected exactly one wheel engine expression; found {len(engine_lines)}.')
           engine_line = engine_lines[0]
@@ -396,7 +407,7 @@ jobs:
           echo 'Generated vehicle engine configuration:'
           grep -nE 'PRESETS|engine:|let engine =|setWheelEngineForce' _site/src/core.mjs _site/src/physics.mjs
           echo 'TEMPORARY SOURCE REVIEW: controls, race update, animation frame'
-          sed -n '155,190p' _site/src/main.mjs
+          sed -n '155,230p' _site/src/main.mjs
           sed -n '260,315p' _site/src/main.mjs
           sed -n '430,485p' _site/src/main.mjs
           echo 'TEMPORARY SOURCE REVIEW: vehicle physics step'
@@ -661,6 +672,53 @@ jobs:
                   throw new Error('Live vehicle control test failed: ' + JSON.stringify(driving));
                 }
                 console.log('PASS tablet-portrait: forward track progress, direction, throttle release and braking ' + JSON.stringify(driving));
+                const sustainedDrive = await page.evaluate(async () => {
+                  const node = document.querySelector('[data-control="throttle"]');
+                  const send = (type, pointerId) => node.dispatchEvent(new PointerEvent(type, {
+                    bubbles: true, cancelable: true, pointerId, pointerType: 'touch', isPrimary: true
+                  }));
+                  const before = window.__AETHER_DEBUG_STATE();
+                  const start = performance.now();
+                  const checkpoints = {};
+                  send('pointerdown', 301);
+                  while (performance.now() - start < 10000) {
+                    const elapsed = performance.now() - start;
+                    const state = window.__AETHER_DEBUG_STATE();
+                    for (const target of [3000, 6000, 9000]) {
+                      const key = String(target / 1000);
+                      if (elapsed >= target && !checkpoints[key]) checkpoints[key] = {
+                        elapsedMs: elapsed, speed: state.vehicle?.speed ?? 0,
+                        progressSpeed: state.vehicle?.progressSpeed ?? 0, distance: state.vehicle?.distance ?? 0,
+                        fixedStepCount: state.fixedStepCount, throttle: state.physicsInput?.throttle ?? null,
+                        engineForce: state.vehicle?.engineForce ?? 0, mode: state.mode, paused: state.paused,
+                        collisionImpulse: state.vehicle?.contactImpulse ?? 0
+                      };
+                    }
+                    await new Promise(resolve => setTimeout(resolve, 150));
+                  }
+                  const held = window.__AETHER_DEBUG_STATE();
+                  send('pointerup', 301);
+                  await new Promise(resolve => setTimeout(resolve, 900));
+                  const released = window.__AETHER_DEBUG_STATE();
+                  return { distanceStart: before.vehicle?.distance ?? 0, stepsStart: before.fixedStepCount, checkpoints,
+                    held: { mode: held.mode, paused: held.paused, throttle: held.physicsInput?.throttle ?? null,
+                      engineForce: held.vehicle?.engineForce ?? 0, distance: held.vehicle?.distance ?? 0,
+                      speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0,
+                      fixedStepCount: held.fixedStepCount, collisionImpulse: held.vehicle?.contactImpulse ?? 0,
+                      position: held.vehicle?.position ?? null },
+                    released: { throttle: released.physicsInput?.throttle ?? null, engineForce: released.vehicle?.engineForce ?? 0,
+                      fixedStepCount: released.fixedStepCount } };
+                });
+                const cp = sustainedDrive.checkpoints;
+                if (!cp['3'] || !cp['6'] || !cp['9'] || sustainedDrive.held.mode !== 'race' || sustainedDrive.held.paused ||
+                    sustainedDrive.held.throttle !== 1 || sustainedDrive.held.engineForce < 100 ||
+                    sustainedDrive.held.fixedStepCount <= sustainedDrive.stepsStart + 120 ||
+                    cp['6'].distance <= cp['3'].distance + 0.12 || cp['9'].distance <= cp['6'].distance + 0.12 ||
+                    sustainedDrive.held.distance <= cp['9'].distance || sustainedDrive.released.throttle !== 0 ||
+                    sustainedDrive.released.fixedStepCount <= sustainedDrive.held.fixedStepCount) {
+                  throw new Error('10-second sustained-drive regression: ' + JSON.stringify(sustainedDrive));
+                }
+                console.log('PASS tablet-portrait: 10-second sustained throttle, continued forward progress and clean release ' + JSON.stringify(sustainedDrive));
               }
               await context.close();
             }
