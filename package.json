@@ -6,11 +6,12 @@
   "scripts": {
     "prepare": "python3 tools/prepare_assets.py",
     "serve": "npm run prepare && python3 -m http.server 8080",
-    "verify": "node tests/verify-project.cjs && node tests/physics-contract.cjs && python3 tests/verify-assets.py",
+    "verify": "node tests/verify-project.cjs && node tests/physics-contract.cjs && python3 tests/verify-assets.py && node tests/physics-stability.cjs",
     "verify:project": "node tests/verify-project.cjs",
     "verify:physics": "node tests/physics-contract.cjs",
     "verify:assets": "python3 tests/verify-assets.py",
-    "test:browser": "npm run prepare && node tests/browser-controls.mjs"
+    "test:browser": "npm run prepare && node tests/browser-controls.mjs",
+    "test:stability": "node tests/browser-stability.mjs"
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

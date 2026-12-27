@@ -194,6 +194,11 @@ jobs:
           AETHER_TEST_ARTIFACTS: /tmp/aether-browser-test-artifacts
         run: npm run test:browser
 
+      - name: Stress-test Elite stability window and runaway-speed recovery
+        env:
+          AETHER_SITE_DIR: _site
+        run: npm run test:stability
+
       - name: Upload browser diagnostics
         if: always()
         uses: actions/upload-artifact@v7.0.2

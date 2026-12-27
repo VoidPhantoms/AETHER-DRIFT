@@ -21,10 +21,15 @@ export class VehiclePhysics {
     this.lastSteerAngle = 0;
     this.contactImpulse = 0;
     this.rivals = [];
+    this.stabilityRecoveries = 0;
+    this.trackCenterAt = null;
+    this.trackYawAt = null;
   }
 
   async init(track, trackCenter, trackYaw, roadHalfWidth = 13.5) {
     const R = this.R;
+    this.trackCenterAt = (z) => trackCenter(z, track);
+    this.trackYawAt = (z) => trackYaw(z, track);
     this.world = new R.World({ x: 0, y: -9.81, z: 0 });
     this.world.integrationParameters.dt = FIXED_DT;
     this.world.integrationParameters.numSolverIterations = 10;
@@ -52,7 +57,9 @@ export class VehiclePhysics {
       R.RigidBodyDesc.dynamic()
         .setTranslation(trackCenter(0, track), 0.90, 0).setRotation({ x: 0, y: Math.sin(trackYaw(0, track) / 2), z: 0, w: Math.cos(trackYaw(0, track) / 2) })
         .setLinearDamping(0.035)
-        .setAngularDamping(0.62)
+        .setAngularDamping(0.85)
+        // Arcade-racing chassis: keep yaw free, but prevent pitch/roll launch and rollover.
+        .enabledRotations(false, true, false)
         .setCanSleep(false)
         .setCcdEnabled(true)
     );
@@ -126,11 +133,81 @@ export class VehiclePhysics {
     rival.z = z;
   }
 
+
+  // Keep collision impulses inside a safe racing envelope. Rapier still owns the
+  // suspension, steering and yaw; this prevents numerical launches and rollovers.
+  enforceSafetyEnvelope() {
+    if (!this.body) return;
+    const position = this.body.translation();
+    const rotation = this.body.rotation();
+    const poseValues = [position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w];
+    const validPose = poseValues.every(Number.isFinite);
+    const safeZ = Number.isFinite(position.z) ? clamp(position.z, -2240, 24) : clamp(-this.distance, -2240, 24);
+    const roadYaw = this.trackYawAt ? this.trackYawAt(safeZ) : 0;
+    const roadForwardX = -Math.sin(roadYaw);
+    const roadForwardZ = -Math.cos(roadYaw);
+    const forwardX = -2 * (rotation.x * rotation.z + rotation.w * rotation.y);
+    const forwardZ = -1 + 2 * (rotation.x * rotation.x + rotation.y * rotation.y);
+    const upY = 1 - 2 * (rotation.x * rotation.x + rotation.z * rotation.z);
+    const headingAlignment = forwardX * roadForwardX + forwardZ * roadForwardZ;
+    const needsRecovery = !validPose || position.y < 0.2 || position.y > 3.2 || upY < 0.55 || headingAlignment < -0.05;
+
+    if (needsRecovery) {
+      const recoveredYaw = this.trackYawAt ? this.trackYawAt(safeZ) : 0;
+      this.body.setTranslation({
+        x: this.trackCenterAt ? this.trackCenterAt(safeZ) : Number.isFinite(position.x) ? position.x : 0,
+        y: 0.96,
+        z: safeZ
+      }, true);
+      this.body.setRotation({ x: 0, y: Math.sin(recoveredYaw / 2), z: 0, w: Math.cos(recoveredYaw / 2) }, true);
+      this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      this.lastProgressSpeed = 0;
+      this.stabilityRecoveries += 1;
+      return;
+    }
+
+    const velocity = this.body.linvel();
+    if (![velocity.x, velocity.y, velocity.z].every(Number.isFinite)) {
+      this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      this.lastProgressSpeed = 0;
+      this.stabilityRecoveries += 1;
+      return;
+    }
+
+    // Limit total ground-plane velocity (including lateral crash energy), not only
+    // the component projected onto the car's heading.
+    const planarSpeed = Math.hypot(velocity.x, velocity.z);
+    const planarLimit = this.preset.maxSpeed + 2.5;
+    const planarScale = planarSpeed > planarLimit ? planarLimit / planarSpeed : 1;
+    const safeVelocity = {
+      x: velocity.x * planarScale,
+      y: clamp(velocity.y, -7, 7),
+      z: velocity.z * planarScale
+    };
+    if (Math.abs(safeVelocity.x - velocity.x) > 1e-4 ||
+        Math.abs(safeVelocity.y - velocity.y) > 1e-4 ||
+        Math.abs(safeVelocity.z - velocity.z) > 1e-4) {
+      this.body.setLinvel(safeVelocity, true);
+    }
+
+    const angular = this.body.angvel();
+    if (![angular.x, angular.y, angular.z].every(Number.isFinite)) {
+      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    } else {
+      // Only yaw is permitted; clamp it so a hard contact cannot spin the chassis.
+      this.body.setAngvel({ x: 0, y: clamp(angular.y, -2.4, 2.4), z: 0 }, true);
+    }
+  }
+
   step(dt) {
     if (!this.world || !this.controller) return this.snapshot();
     const frameDt = clamp(dt, 0, 0.25);
     this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * 15);
     while (this.accumulator >= FIXED_DT) {
+      const recoveriesBeforeStep = this.stabilityRecoveries;
+      this.enforceSafetyEnvelope();
       const signedForwardSpeed = this.forwardSpeed();
       const speed = Math.max(0, signedForwardSpeed);
       const capBlend = clamp((this.preset.maxSpeed - speed) / 10, 0, 1);
@@ -167,10 +244,13 @@ export class VehiclePhysics {
       const before = this.body.linvel();
       this.world.step();
       this.fixedStepCount += 1;
+      this.enforceSafetyEnvelope();
+      const afterRotation = this.body.rotation();
+      const afterForwardX = -2 * (afterRotation.x * afterRotation.z + afterRotation.w * afterRotation.y);
+      const afterForwardZ = -1 + 2 * (afterRotation.x * afterRotation.x + afterRotation.y * afterRotation.y);
       let after = this.body.linvel();
-      // Enforce the selected preset's speed ceiling while preserving lateral and vertical
-      // velocity. This also prevents a fall or wall impact from masquerading as top speed.
-      const postForwardSpeed = after.x * forwardX + after.y * forwardY + after.z * forwardZ;
+      // Enforce the preset ceiling against the post-solver chassis heading.
+      const postForwardSpeed = after.x * afterForwardX + after.y * (-2 * (afterRotation.y * afterRotation.z - afterRotation.w * afterRotation.x)) + after.z * afterForwardZ;
       if (postForwardSpeed > this.preset.maxSpeed) {
         const excess = postForwardSpeed - this.preset.maxSpeed;
         this.body.setLinvel({
@@ -181,10 +261,10 @@ export class VehiclePhysics {
         after = this.body.linvel();
       }
       // Only forward motion advances race distance; reverse and lateral motion do not.
-      this.lastProgressSpeed = Math.max(0, after.x * forwardX + after.y * forwardY + after.z * forwardZ);
+      this.lastProgressSpeed = Math.max(0, after.x * afterForwardX + after.y * (-2 * (afterRotation.y * afterRotation.z - afterRotation.w * afterRotation.x)) + after.z * afterForwardZ);
       this.distance += this.lastProgressSpeed * FIXED_DT;
       const impulse = Math.abs(after.x - before.x) + Math.abs(after.y - before.y) + Math.abs(after.z - before.z);
-      if (impulse > 1.45 && speed > 7) {
+      if (this.stabilityRecoveries === recoveriesBeforeStep && impulse > 1.45 && speed > 7) {
         this.contactImpulse = Math.max(this.contactImpulse, impulse);
         this.damage = clamp(this.damage + Math.min(7, impulse * 0.55), 0, 100);
       }
@@ -205,7 +285,7 @@ export class VehiclePhysics {
       position: { x: p.x, y: p.y, z: p.z },
       rotation: { x: r.x, y: r.y, z: r.z, w: r.w },
       velocity: { x: v.x, y: v.y, z: v.z },
-      speed: Math.abs(this.forwardSpeed()),
+      speed: Math.max(0, this.forwardSpeed()),
       damage: this.damage,
       distance: this.distance,
       progressSpeed: this.lastProgressSpeed,
@@ -214,6 +294,7 @@ export class VehiclePhysics {
       brakeForce: this.lastBrakeForce,
       steerAngle: this.lastSteerAngle,
       contactImpulse: this.contactImpulse,
+      stabilityRecoveries: this.stabilityRecoveries,
       wheelCount: this.controller.numWheels(),
       wheels: Array.from({ length: this.controller.numWheels() }, (_, i) => ({
         rotation: this.controller.wheelRotation(i),
