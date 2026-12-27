@@ -513,7 +513,9 @@ jobs:
                     speedAfterThrottle: accelerated?.speed ?? 0,
                     leftWheelAngle: left?.wheels?.[0]?.steering ?? 0,
                     rightWheelAngle: right?.wheels?.[0]?.steering ?? 0,
-                    speedAfterBrake: braked?.speed ?? 0,\n          contactWheels: accelerated?.wheels?.filter(w => w.inContact).length ?? 0,\n          position: accelerated?.position ?? null
+                    speedAfterBrake: braked?.speed ?? 0,
+                    contactWheels: accelerated?.wheels?.filter(w => w.inContact).length ?? 0,
+                    position: accelerated?.position ?? null
                   };
                 });
                 if (driving.speedAfterThrottle < 0.02 || driving.leftWheelAngle <= 0 || driving.rightWheelAngle >= 0 || driving.contactWheels < 2 || driving.speedAfterBrake >= driving.speedAfterThrottle) {
