@@ -274,7 +274,7 @@ jobs:
 
           main_path = Path('_site/src/main.mjs')
           source = main_path.read_text()
-          bridge_pattern = r"class CrazyGamesBridge \\{.*?\\nconst platform = new CrazyGamesBridge\\(\\);"
+          bridge_pattern = r"class CrazyGamesBridge \{.*?\nconst platform = new CrazyGamesBridge\(\);"
           replacement = """class GitHubEditionBridge {
             async init() {
               el.platformLabel.textContent = 'GITHUB EDITION';
@@ -300,9 +300,9 @@ jobs:
 
           html_path = Path('_site/index.html')
           html = html_path.read_text()
-          html, removed = re.subn(r'\\s*<!-- Official CrazyGames SDK v3.*?-->\\s*<script[^>]+sdk\\.crazygames\\.com[^>]*></script>', '', html, count=1, flags=re.S|re.I)
+          html, removed = re.subn(r'\s*<!-- Official CrazyGames SDK v3.*?-->\s*<script[^>]+sdk\.crazygames\.com[^>]*></script>', '', html, count=1, flags=re.S|re.I)
           if removed == 0:
-              html, _ = re.subn(r'<script[^>]+sdk\\.crazygames\\.com[^>]*></script>', '', html, count=1, flags=re.I)
+              html, _ = re.subn(r'<script[^>]+sdk\.crazygames\.com[^>]*></script>', '', html, count=1, flags=re.I)
           html = html.replace('3D SYSTEMS ONLINE', 'GITHUB EDITION')
           if 'sdk.crazygames.com' in html:
               raise SystemExit('CrazyGames SDK script remains in GitHub Edition HTML.')
