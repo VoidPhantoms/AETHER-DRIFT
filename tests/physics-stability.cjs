@@ -118,7 +118,7 @@ class World {
   // injecting a rigid-body velocity that syncBodyToTrack intentionally overwrites.
   physics.speedMps = 20;
   physics.syncBodyToTrack();
-  physics.setInput({ throttle: 1, brake: 0, steer: 1, drift: false, reverse: true });
+  physics.setInput({ throttle: 1, brake: 0, steer: 1, drift: false });
   const initialDistance = physics.distance;
   for (let i = 0; i < 120; i += 1) physics.step(1 / 60);
   const leftLane = physics.snapshot();

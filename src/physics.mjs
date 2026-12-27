@@ -258,7 +258,8 @@ export class VehiclePhysics {
       this.steerFiltered += (this.input.steer - this.steerFiltered) * (1 - Math.exp(-14 * FIXED_DT));
       const steeringFactor = clamp(speedBeforeStep / 9, 0, 1);
       const lateralTarget = this.steerFiltered * (this.input.drift ? 7.4 : 5.6) * steeringFactor;
-      this.lateralSpeed += (lateralTarget - this.lateralSpeed) * (1 - Math.exp(-11 * FIXED_DT));
+      // Arcade lane guidance follows the filtered steering input directly; no spring oscillation.
+      this.lateralSpeed = lateralTarget;
 
       this.lastSteerAngle = this.steerFiltered * this.preset.steering;
       let speed = this.speedMps;
