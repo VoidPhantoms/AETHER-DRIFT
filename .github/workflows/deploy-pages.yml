@@ -395,10 +395,12 @@ jobs:
           done
           echo 'Generated vehicle engine configuration:'
           grep -nE 'PRESETS|engine:|let engine =|setWheelEngineForce' _site/src/core.mjs _site/src/physics.mjs
-          echo 'TEMPORARY SOURCE REVIEW: main loop and physics call sites'
-          grep -nE -C 7 'physics\\.(step|setInput|snapshot)|requestAnimationFrame|raceTime|paused|isRunning|raceState|setTimeout' _site/src/main.mjs | head -320
-          echo 'TEMPORARY SOURCE REVIEW: physics lifecycle and fixed-step counters'
-          grep -nE -C 5 'step\\(dt\\)|accumulator|world\\.step|updateVehicle|lastProgressSpeed|setInput' _site/src/physics.mjs | head -260
+          echo 'TEMPORARY SOURCE REVIEW: controls, race update, animation frame'
+          sed -n '155,190p' _site/src/main.mjs
+          sed -n '260,315p' _site/src/main.mjs
+          sed -n '430,485p' _site/src/main.mjs
+          echo 'TEMPORARY SOURCE REVIEW: vehicle physics step'
+          sed -n '115,185p' _site/src/physics.mjs
           echo 'Running deterministic physics contract:'
           node _site/tests/physics-contract.cjs
 
