@@ -231,6 +231,10 @@ export class VehiclePhysics {
       const braking = this.input.brake > 0;
       const throttle = braking ? 0 : this.input.throttle;
       const boostActive = this.boostPulse > 0 && throttle > 0;
+      const speed = this.speedMps;
+      const capBlend = clamp((this.preset.maxSpeed - speed) / 10, 0, 1);
+      let engine = braking ? 0 : throttle * Math.abs(this.preset.engine) * capBlend;
+      if (boostActive && engine > 0) engine *= 1.38;
       const acceleration = this.preset.engine / 700;
       if (braking) {
         const brakeDeceleration = this.preset.brake / 95;
@@ -238,7 +242,7 @@ export class VehiclePhysics {
       } else if (throttle > 0) {
         this.speedMps = Math.min(
           this.preset.maxSpeed,
-          this.speedMps + acceleration * throttle * (boostActive ? 1.38 : 1) * FIXED_DT
+          this.speedMps + acceleration * throttle * Math.max(capBlend, 0.25) * (boostActive ? 1.38 : 1) * FIXED_DT
         );
       } else {
         const coastDeceleration = 1.6 + this.speedMps * 0.018;
@@ -249,7 +253,6 @@ export class VehiclePhysics {
 
       this.steerFiltered += (this.input.steer - this.steerFiltered) * (1 - Math.exp(-14 * FIXED_DT));
       const steerAngle = this.steerFiltered * this.preset.steering * clamp(32 / (safeForwardSpeed + 18), 0.38, 1.1);
-      const engine = braking ? 0 : throttle * Math.abs(this.preset.engine) * (boostActive ? 1.38 : 1);
       const brakeForce = this.input.brake * this.preset.brake;
       this.lastEngineForce = engine;
       this.lastBrakeForce = brakeForce;
