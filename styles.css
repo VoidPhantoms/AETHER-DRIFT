@@ -66,3 +66,31 @@ button:focus-visible,a:focus-visible{outline:2px solid #8eeaff;outline-offset:4p
   .touch-throttle{min-width:76px!important;min-height:60px!important;height:60px!important}
   .touch-boost{min-width:56px!important}
 }
+
+
+/* Tablet and phone touch targets: no primary driving button below 56 CSS px. */
+@media (max-width:1000px){
+  .race-touch [data-control]{
+    min-width:56px!important;
+    min-height:56px!important;
+    height:56px!important;
+  }
+  .touch-steering button{width:60px!important;height:60px!important}
+  .touch-pedals{gap:6px}
+  .touch-throttle{min-width:80px!important;min-height:62px!important;height:62px!important}
+}
+
+/* Short landscape phones: use the actual viewport height instead of the desktop
+   480px floor so the bottom control deck cannot be clipped off-screen. */
+@media (orientation:landscape) and (max-height:480px){
+  .app-shell{min-height:100dvh}
+  .race-hud{inset:calc(42px + var(--safe-top)) 8px auto;grid-template-columns:148px minmax(0,1fr) 148px;gap:5px}
+  .hud-left,.hud-right{padding:5px 7px}
+  .hud-speed strong{font-size:28px}
+  .race-touch{bottom:calc(5px + var(--safe-bottom));padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px))}
+  .touch-steering button{width:60px!important;height:60px!important}
+  .race-touch [data-control]{min-width:56px!important;min-height:56px!important;height:56px!important}
+  .touch-throttle{min-width:76px!important;height:60px!important}
+  .touch-pedals{gap:5px}
+  .game-footer{display:none}
+}
