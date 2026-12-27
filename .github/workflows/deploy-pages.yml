@@ -466,7 +466,7 @@ jobs:
                   const released = window.__AETHER_CONTROL_STATE();
                   return { left: left.steer, right: right.steer, multiTouchHeld: multiTouchHeld.throttle, released: released.throttle };
                 });
-                if (controls.left !== 1 || controls.right !== -1 || controls.multiTouchHeld !== true || controls.released !== false) {
+                if (controls.left !== -1 || controls.right !== 1 || controls.multiTouchHeld !== true || controls.released !== false) {
                   throw new Error('Touch control contract failed: ' + JSON.stringify(controls));
                 }
                 console.log('PASS tablet-portrait: left/right direction and multi-touch hold/release.');
