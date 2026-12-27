@@ -356,7 +356,7 @@ function onKeyUp(event) { keys.delete(event.key.toLowerCase()); }
 if (e2eEnabled) {
   window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });
   window.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;
-  window.__AETHER_E2E_INPUT_STATE = () => ({ ...input, ...touchState, touchThrottle: touchState.throttle, physicsInput: physics?.input ? { ...physics.input } : null });
+  window.__AETHER_E2E_INPUT_STATE = () => ({ ...touchState, ...input, touchThrottle: touchState.throttle, physicsInput: physics?.input ? { ...physics.input } : null });
   window.__AETHER_DEBUG_STATE = () => ({
     mode, paused, finishing, raceClock, boostHeld, input: { ...input }, touch: { ...touchState },
     physicsInput: physics?.input ? { ...physics.input } : null,
