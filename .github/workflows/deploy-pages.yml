@@ -260,8 +260,8 @@ jobs:
           physics = physics_path.read_text()
           # Keep the original curved road collision strips and reduce only the hidden
           # chassis collider height so it cannot scrape the road when the suspension compresses.
-          old_chassis_shape = 'R.ColliderDesc.cuboid(1.03, 0.62, 2.12)'
-          new_chassis_shape = 'R.ColliderDesc.cuboid(1.03, 0.38, 2.12)'
+          old_chassis_shape = 'R.ColliderDesc.cuboid(1.03, 0.62, 2.12)' + chr(10) + '        .setDensity(260)'
+          new_chassis_shape = 'R.ColliderDesc.cuboid(1.03, 0.38, 2.12)' + chr(10) + '        .setDensity(260)'
           if physics.count(old_chassis_shape) != 1:
               raise SystemExit('Expected one player chassis collider geometry.')
           physics = physics.replace(old_chassis_shape, new_chassis_shape, 1)
