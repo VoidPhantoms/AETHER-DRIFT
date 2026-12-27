@@ -366,6 +366,30 @@ jobs:
                   throw new Error('START RACE transition failed: ' + JSON.stringify(state) + '; ' + error.message);
                 }
                 console.log('PASS tablet-portrait: START RACE hides hangar and reveals race HUD.');
+                // Exercise real pointer events against the public control binding.
+                const controls = await page.evaluate(() => {
+                  const send = (selector, type, pointerId) => {
+                    const node = document.querySelector(selector);
+                    node.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType: 'touch', isPrimary: true }));
+                  };
+                  send('[data-control="left"]', 'pointerdown', 101);
+                  const left = window.__AETHER_CONTROL_STATE();
+                  send('[data-control="left"]', 'pointerup', 101);
+                  send('[data-control="right"]', 'pointerdown', 102);
+                  const right = window.__AETHER_CONTROL_STATE();
+                  send('[data-control="right"]', 'pointerup', 102);
+                  send('[data-control="throttle"]', 'pointerdown', 103);
+                  send('[data-control="throttle"]', 'pointerdown', 104);
+                  send('[data-control="throttle"]', 'pointerup', 103);
+                  const multiTouchHeld = window.__AETHER_CONTROL_STATE();
+                  send('[data-control="throttle"]', 'pointerup', 104);
+                  const released = window.__AETHER_CONTROL_STATE();
+                  return { left: left.steer, right: right.steer, multiTouchHeld: multiTouchHeld.throttle, released: released.throttle };
+                });
+                if (controls.left !== 1 || controls.right !== -1 || controls.multiTouchHeld !== true || controls.released !== false) {
+                  throw new Error('Touch control contract failed: ' + JSON.stringify(controls));
+                }
+                console.log('PASS tablet-portrait: left/right direction and multi-touch hold/release.');
               }
               await context.close();
             }
