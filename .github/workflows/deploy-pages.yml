@@ -156,8 +156,8 @@ jobs:
           from pathlib import Path
           main = Path('_site/src/main.mjs')
           source = main.read_text()
-          old = "  input.steer = clamp((Number(right) - Number(left)) + gyroSteer, -1, 1);"
-          new = """  // Rapier's positive wheel-steer angle turns a -Z-facing chassis left.
+          old = "  input.steer = clamp((Number(left) - Number(right)) + gyroSteer, -1, 1);"
+          new = """  // Rapier drives along local +Z; this chassis is facing -Z and runs in reverse gear.\n  // Reverse motion flips steering response: left input must be negative wheel angle.\n  input.steer = clamp((Number(right) - Number(left)) + gyroSteer, -1, 1);"""
             // Use one convention for keyboard, touch and gyro: left = +1, right = -1.
             input.steer = clamp((Number(left) - Number(right)) + gyroSteer, -1, 1);"""
           if source.count(old) != 1:
@@ -168,6 +168,7 @@ jobs:
           if source.count(old_keys) != 1:
               raise SystemExit('Expected one keyboard key-state mapping to normalize.')
           source = source.replace(old_keys, new_keys, 1)
+          source = source.replace('gyroValue = clamp(-(event.gamma - gyroBias) / 28, -1, 1);', 'gyroValue = clamp((event.gamma - gyroBias) / 28, -1, 1);', 1)
           for old_key, new_key in [('ArrowLeft','arrowleft'),('ArrowRight','arrowright'),('ArrowUp','arrowup'),('ArrowDown','arrowdown')]:
               source = source.replace("keys.has('" + old_key + "')", "keys.has('" + new_key + "')")
           if any("keys.has('" + key + "')" in source for key in ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']):
