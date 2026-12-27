@@ -176,6 +176,10 @@ jobs:
           source = source[:open_at + 1] + reset + source[open_at + 1:]
           source_path.write_text(source)
           print('Isolated sustained-drive physics test from prior steering tests.')
+          failure_text = 'Throttle remained active after pointer release'
+          failure_at = source.index(failure_text)
+          print('DEBUG THROTTLE RELEASE ASSERTION:')
+          print(source[max(0, failure_at - 1800):failure_at + 500])
           PY
 
       - name: Run real-browser controls, physics and graphics acceptance
