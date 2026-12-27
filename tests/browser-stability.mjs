@@ -42,20 +42,21 @@ async function main() {
     const samples = await page.evaluate(async () => {
       const throttle = document.querySelector('[data-control="throttle"]');
       const start = performance.now();
-      const targetTimes = [5.6, 7.1, 10.0];
+      const targetSteps = [336, 426, 600];
       const values = [];
       let target = 0;
       throttle.dispatchEvent(new PointerEvent('pointerdown', {
         bubbles: true, cancelable: true, pointerId: 811, pointerType: 'touch', isPrimary: true
       }));
-      while ((performance.now() - start) / 1000 < 10.3) {
+      while (target < targetSteps.length && performance.now() - start < 180_000) {
         await new Promise(resolve => setTimeout(resolve, 40));
-        const elapsed = (performance.now() - start) / 1000;
-        if (target < targetTimes.length && elapsed >= targetTimes[target]) {
-          const state = window.__AETHER_DEBUG_STATE();
+        const state = window.__AETHER_DEBUG_STATE();
+        if (target < targetSteps.length && state.fixedStepCount >= targetSteps[target]) {
+          const elapsed = (performance.now() - start) / 1000;
           const v = state.vehicle;
           values.push({
-            elapsed, speed: v.speed, progressSpeed: v.progressSpeed, distance: v.distance,
+            elapsed, simulatedSeconds: state.fixedStepCount / 60,
+            speed: v.speed, progressSpeed: v.progressSpeed, distance: v.distance,
             position: v.position, velocity: v.velocity, rotation: v.rotation,
             wheelContacts: v.wheels.filter(w => w.inContact).length,
             speedLimit: state.speedLimit, stabilityRecoveries: v.stabilityRecoveries
@@ -70,7 +71,11 @@ async function main() {
     });
 
     if (samples.length !== 3) throw new Error(`Missing stability-window samples: ${JSON.stringify(samples)}`);
-    for (const sample of samples) {
+    for (const [index, sample] of samples.entries()) {
+      const expectedSimulationTime = [5.6, 7.1, 10.0][index];
+      if (sample.simulatedSeconds < expectedSimulationTime) {
+        throw new Error(`Physics checkpoint ${index + 1} ran early: ${JSON.stringify(sample)}`);
+      }
       const planar = Math.hypot(sample.velocity.x, sample.velocity.z);
       const upY = 1 - 2 * (sample.rotation.x ** 2 + sample.rotation.z ** 2);
       if (!Number.isFinite(sample.speed) || sample.speed < 0 || sample.speed > sample.speedLimit + 0.25 ||
@@ -129,7 +134,7 @@ async function main() {
       throw new Error(`Backward impulse or track departure was not contained: ${JSON.stringify(guarded.vehicle)}`);
     }
     if (errors.length) throw new Error(`Browser errors: ${errors.join('; ')}`);
-    console.log(`PASS forward-only driving, spline lane changes, 5.6–10s acceleration window and backward-impulse containment: ${JSON.stringify({ samples, leftLane: leftLane.laneOffset, rightLane: rightLane.laneOffset, guardedPlanar, stabilityRecoveries: guarded.vehicle.stabilityRecoveries })}`);
+    console.log(`PASS forward-only driving, spline lane changes, 5.6–10s simulated acceleration window and backward-impulse containment: ${JSON.stringify({ samples, leftLane: leftLane.laneOffset, rightLane: rightLane.laneOffset, guardedPlanar, stabilityRecoveries: guarded.vehicle.stabilityRecoveries })}`);
     await context.close();
   } finally {
     await browser?.close().catch(() => {});
