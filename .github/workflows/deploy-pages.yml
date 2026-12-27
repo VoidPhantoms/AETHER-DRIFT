@@ -251,13 +251,17 @@ jobs:
           # The continuous ground plane already spans the whole track. Remove overlapping
           # rotated floor slabs that create discontinuity seams under the wheel rays.
           physics_lines = physics.splitlines()
-          floor_lines = [i for i, line in enumerate(physics_lines) if 'const floor = this.world.createRigidBody' in line]
-          if len(floor_lines) != 1 or 'roadHalfWidth, 0.09, 9.35' not in physics_lines[floor_lines[0] + 1]:
-              raise SystemExit('Expected one adjacent floor-body and floor-collider pair.')
-          floor_at = floor_lines[0]
-          del physics_lines[floor_at:floor_at + 2]
-          physics_lines.insert(floor_at, '      // Continuous ground collider supports all suspension rays; only edge rails are segmented.')
+          floor_body = [i for i, line in enumerate(physics_lines) if 'const floor = this.world.createRigidBody' in line]
+          floor_collider = [i for i, line in enumerate(physics_lines) if 'roadHalfWidth, 0.09, 9.35' in line and 'createCollider' in line]
+          print(f'Road-floor diagnostic: body_lines={floor_body}, collider_lines={floor_collider}')
+          if len(floor_body) != 1 or len(floor_collider) != 1:
+              raise SystemExit('Expected exactly one track-floor body and collider statement.')
+          for line_index in sorted([floor_body[0], floor_collider[0]], reverse=True):
+              del physics_lines[line_index]
+          physics_lines.insert(floor_body[0], '      # Continuous ground collider supports all suspension rays; only edge rails are segmented.')
           physics = chr(10).join(physics_lines) + chr(10)
+          if 'roadHalfWidth, 0.09, 9.35' in physics or 'const floor = this.world.createRigidBody' in physics:
+              raise SystemExit('Segmented track floor collider remains active.')
           # Preserve elapsed simulation time when expensive rendering drops frames.
           old_frame_dt = '    const frameDt = clamp(dt, 0, 0.05);'
           new_frame_dt = '    const frameDt = clamp(dt, 0, 1.0);'
