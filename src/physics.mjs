@@ -25,6 +25,7 @@ export class VehiclePhysics {
     this.contactImpulse = 0;
     this.rivals = [];
     this.stabilityRecoveries = 0;
+    this.progressBlockedThisStep = false;
     this.trackCenterAt = null;
     this.trackYawAt = null;
     this.roadHalfWidth = 13.5;
@@ -218,6 +219,7 @@ export class VehiclePhysics {
       position.y < 0.2 || position.y > 3.0 || upY < 0.55 || headingAlignment < 0.25;
 
     if (invalidPose || !velocityValid) {
+      this.progressBlockedThisStep = true;
       this.speedMps = 0;
       this.laneOffset = 0;
       this.lateralSpeed = 0;
@@ -232,10 +234,13 @@ export class VehiclePhysics {
     // Treating that expected forward displacement as a lane change erases steering.
     this.laneOffset = clamp(this.laneOffset, -this.maxLaneOffset, this.maxLaneOffset);
     const backwardSpeed = velocity.x * frame.forwardX + velocity.z * frame.forwardZ;
+    const reverseTolerance = Math.max(4.5, this.preset.maxSpeed * 0.075);
     const runawayReverse = backwardSpeed < -Math.max(24, this.preset.maxSpeed * 0.85);
-    const straightLineReverse = Math.abs(this.steerFiltered) < 0.05 && backwardSpeed < -0.8;
-    if (runawayReverse || straightLineReverse) {
-      // Reject true backward solver motion: stop this frame's progress, never reverse.
+    const reverseMotion = backwardSpeed < -reverseTolerance;
+    if (runawayReverse || reverseMotion) {
+      // Reject significant backward solver motion regardless of steering state.
+      // A small tolerance prevents ordinary cornering/solver noise from triggering recovery.
+      this.progressBlockedThisStep = true;
       this.speedMps = 0;
       this.lastProgressSpeed = 0;
       this.lateralSpeed = 0;
@@ -254,9 +259,19 @@ export class VehiclePhysics {
     this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * 15);
 
     while (this.accumulator >= FIXED_DT) {
-      // Inspect previous-frame collision impulses before synchronizing the chassis
-      // to the independent track-speed state; otherwise a backward impulse is hidden.
+      // Inspect any previous-frame collision impulse before synchronizing the chassis.
+      // A detected reverse/recovery frame is consumed without advancing race progress.
+      this.progressBlockedThisStep = false;
       this.enforceSafetyEnvelope();
+      if (this.progressBlockedThisStep) {
+        this.speedMps = 0;
+        this.lastProgressSpeed = 0;
+        this.lateralSpeed = 0;
+        this.boostPulse = Math.max(0, this.boostPulse - FIXED_DT * 0.72);
+        this.syncBodyToTrack();
+        this.accumulator -= FIXED_DT;
+        continue;
+      }
       this.syncBodyToTrack();
       const speedBeforeStep = this.speedMps;
 
@@ -299,6 +314,15 @@ export class VehiclePhysics {
       }
 
       this.enforceSafetyEnvelope();
+      if (this.progressBlockedThisStep) {
+        this.speedMps = 0;
+        this.lastProgressSpeed = 0;
+        this.lateralSpeed = 0;
+        this.boostPulse = Math.max(0, this.boostPulse - FIXED_DT * 0.72);
+        this.syncBodyToTrack();
+        this.accumulator -= FIXED_DT;
+        continue;
+      }
 
       speed = this.speedMps;
       const throttleAcceleration = 8.4 * (this.preset.engine / PRESETS.pro.engine) *
