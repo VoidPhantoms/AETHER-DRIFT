@@ -483,7 +483,7 @@ jobs:
                   send('keyup', 'ArrowRight');
                   return { left, right };
                 });
-                if (keyboard.left !== 1 || keyboard.right !== -1) throw new Error('Arrow-key direction contract failed: ' + JSON.stringify(keyboard));
+                if (keyboard.left !== -1 || keyboard.right !== 1) throw new Error('Arrow-key direction contract failed: ' + JSON.stringify(keyboard));
                 console.log('PASS tablet-portrait: keyboard arrow steering direction.');
                 const driving = await page.evaluate(async () => {
                   const send = (key, type, pointerId) => document.querySelector('[data-control="' + key + '"]').dispatchEvent(
