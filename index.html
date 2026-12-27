@@ -119,10 +119,11 @@
           <div><kbd>A / D · ← / →</kbd><b>STEER</b><small>Hold LEFT or RIGHT to steer. W / ↑ accelerates; S / ↓ brakes.</small></div>
           <div><kbd>C</kbd><b>DRIFT</b><small>Trade rear grip for a longer, faster slide.</small></div>
           <div><kbd>SHIFT / X</kbd><b>NITRO</b><small>Hold to spend boost reserve for a short acceleration burst.</small></div>
-          <div><kbd>S / ↓</kbd><b>BRAKE / REVERSE</b><small>Brake to a stop, then keep holding to reverse. Use throttle to drive forward again.</small></div>
+          <div><kbd>S / ↓</kbd><b>BRAKE</b><small>Slow down with controlled wheel braking.</small></div>
+          <div><kbd>R / Y</kbd><b>REVERSE</b><small>Hold Reverse and throttle together. The car brakes before changing direction.</small></div>
           <div><kbd>P / ESC</kbd><b>PAUSE</b><small>Pause safely and return to the hangar.</small></div>
           <div><kbd>LEFT STICK</kbd><b>GAMEPAD STEER</b><small>Left stick steers. RT accelerates; LT brakes.</small></div>
-          <div><kbd>A / B</kbd><b>GAMEPAD ACTIONS</b><small>A drifts; B activates nitro. Menu / Start pauses.</small></div>
+          <div><kbd>A / B / Y</kbd><b>GAMEPAD ACTIONS</b><small>A drifts; B activates nitro; Y selects reverse. Menu / Start pauses.</small></div>
         </div>
         <p class="modal-note">Keyboard, multi-touch and standard gamepads are supported. Press and hold controls; release to disengage. Hold BRAKE after stopping to reverse. Shift / X is nitro. On touch screens, keep one finger on throttle while steering with another.</p>
         <button class="primary-button" id="briefStartBtn" type="button"><span>UNDERSTOOD — LET'S DRIVE</span><b>↗</b></button>
@@ -167,11 +168,11 @@
 
     <div class="race-touch" id="touchControls" hidden aria-label="Driving controls">
       <div class="touch-steering"><button type="button" data-control="left" aria-label="Steer left" aria-keyshortcuts="A ArrowLeft" title="Steer left · A / ←"><span>◀</span><small>LEFT</small></button><button type="button" data-control="right" aria-label="Steer right" aria-keyshortcuts="D ArrowRight" title="Steer right · D / →"><span>▶</span><small>RIGHT</small></button></div>
-      <div class="touch-pedals"><button type="button" class="touch-brake" data-control="brake" aria-label="Brake" aria-keyshortcuts="S ArrowDown" title="Brake · S / ↓">BRAKE</button><button type="button" class="touch-drift" data-control="drift" aria-label="Drift" aria-keyshortcuts="C" title="Drift · C">DRIFT</button><button type="button" class="touch-boost" data-control="boost" aria-label="Activate nitro" aria-keyshortcuts="Shift X" title="Nitro · Shift / X">N₂O</button><button type="button" class="touch-throttle" data-control="throttle" aria-label="Accelerate" aria-keyshortcuts="W ArrowUp" title="Throttle · W / ↑">THROTTLE</button></div>
+      <div class="touch-pedals"><button type="button" class="touch-brake" data-control="brake" aria-label="Brake" aria-keyshortcuts="S ArrowDown" title="Brake · S / ↓">BRAKE</button><button type="button" class="touch-drift" data-control="drift" aria-label="Drift" aria-keyshortcuts="C" title="Drift · C">DRIFT</button><button type="button" class="touch-boost" data-control="boost" aria-label="Activate nitro" aria-keyshortcuts="Shift X" title="Nitro · Shift / X">N₂O</button><button type="button" class="touch-reverse" data-control="reverse" aria-label="Reverse gear" aria-keyshortcuts="R" title="Reverse · R / Gamepad Y">REV</button><button type="button" class="touch-throttle" data-control="throttle" aria-label="Accelerate" aria-keyshortcuts="W ArrowUp" title="Throttle · W / ↑">THROTTLE</button></div>
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <footer class="game-footer" id="gameFooter"><span>W / ↑ THROTTLE · A / ← LEFT · D / → RIGHT · S / ↓ BRAKE · C DRIFT · SHIFT / X NITRO · P PAUSE</span><span>RIGID BODY / RAY-CAST SUSPENSION / WET ASPHALT</span></footer>
+    <footer class="game-footer" id="gameFooter"><span>W / ↑ THROTTLE · A / ← LEFT · D / → RIGHT · S / ↓ BRAKE · R REVERSE · C DRIFT · SHIFT / X NITRO · P PAUSE</span><span>RIGID BODY / RAY-CAST SUSPENSION / WET ASPHALT</span></footer>
   </main>
 
 <script>

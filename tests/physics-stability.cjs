@@ -106,10 +106,14 @@ class World {
   physics.body.setRotation({ x: 0, y: 0, z: 0, w: 1 });
   physics.body.setTranslation({ x: 0, y: 0.96, z: 0 });
   physics.body.setLinvel({ x: 0, y: 0, z: -0.15 });
-  physics.setInput({ throttle: 0, brake: 1, steer: 0, drift: false });
+  physics.setInput({ throttle: 1, brake: 0, steer: 0, drift: false, reverse: true });
   physics.step(1 / 60);
-  assert(physics.lastEngineForce < 0, 'held brake near zero must engage reverse engine force');
-  assert.equal(physics.lastBrakeForce, 0, 'reverse engine force must release service braking');
+  assert(physics.lastEngineForce < 0, 'separate reverse input must engage negative engine torque');
+  assert.equal(physics.lastBrakeForce, 0, 'reverse from standstill must not apply service braking');
+  physics.setInput({ throttle: 0, brake: 1, steer: 0, drift: false, reverse: false });
+  physics.step(1 / 60);
+  assert.equal(physics.lastEngineForce, 0, 'service brake must never request reverse engine torque');
+  assert(physics.lastBrakeForce > 0, 'service brake must remain a braking force');
   physics.body.setLinvel({ x: 0, y: 0, z: 30 });
   physics.body.forces = [];
   physics.step(1 / 60);
@@ -117,5 +121,5 @@ class World {
     'reverse motion must obey its independent speed limit');
   assert(physics.body.forces[0].z < 0,
     'aerodynamic drag must oppose reverse velocity rather than accelerate it');
-  console.log('PASS stability contract: yaw-only chassis, launch clamp, recovery, brake-to-reverse and reverse-speed limit');
+  console.log('PASS stability contract: chassis envelope, recovery, separate reverse input and service braking');
 })().catch(error => { console.error(error); process.exitCode = 1; });

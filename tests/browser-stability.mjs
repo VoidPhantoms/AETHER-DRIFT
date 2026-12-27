@@ -84,11 +84,14 @@ async function main() {
       throw new Error(`Pro forward progress stopped in the 5.6–10s window: ${JSON.stringify(samples)}`);
     }
 
-    // At near-zero speed, holding BRAKE enters a controlled reverse gear.
+    // At near-zero speed, hold REV and THROTTLE together to request reverse motion.
     await page.evaluate(() => {
       window.__AETHER_E2E_SET_VELOCITY({ x: 0, y: 0, z: -0.15 });
-      document.querySelector('[data-control="brake"]').dispatchEvent(new PointerEvent('pointerdown', {
+      document.querySelector('[data-control="reverse"]').dispatchEvent(new PointerEvent('pointerdown', {
         bubbles: true, cancelable: true, pointerId: 912, pointerType: 'touch', isPrimary: true
+      }));
+      document.querySelector('[data-control="throttle"]').dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, cancelable: true, pointerId: 913, pointerType: 'touch', isPrimary: true
       }));
     });
     await page.waitForFunction(() => {
@@ -101,8 +104,11 @@ async function main() {
       throw new Error(`Reverse speed exceeded its preset limit: ${JSON.stringify(reverse)}`);
     }
     await page.evaluate(() => {
-      document.querySelector('[data-control="brake"]').dispatchEvent(new PointerEvent('pointerup', {
+      document.querySelector('[data-control="reverse"]').dispatchEvent(new PointerEvent('pointerup', {
         bubbles: true, cancelable: true, pointerId: 912, pointerType: 'touch', isPrimary: true
+      }));
+      document.querySelector('[data-control="throttle"]').dispatchEvent(new PointerEvent('pointerup', {
+        bubbles: true, cancelable: true, pointerId: 913, pointerType: 'touch', isPrimary: true
       }));
       window.__AETHER_E2E_SET_VELOCITY({ x: 0, y: 0, z: 1421 });
     });

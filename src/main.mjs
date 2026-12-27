@@ -57,8 +57,8 @@ let frameAccumulator = 0;
 let toastTimer = 0;
 let keys = new Set();
 const touchPointers = new WeakMap();
-const input = { throttle: 0, brake: 0, steer: 0, drift: false };
-const touchState = { left: false, right: false, brake: false, drift: false, boost: false, throttle: false };
+const input = { throttle: 0, brake: 0, steer: 0, drift: false, reverse: false };
+const touchState = { left: false, right: false, brake: false, drift: false, boost: false, throttle: false, reverse: false };
 
 function setLoading(percent, message) {
   el.loadingBar.style.width = `${clamp(percent, 0, 100)}%`;
@@ -171,7 +171,7 @@ function setQuality(id) {
 }
 
 function resetInput() {
-  input.throttle = 0; input.brake = 0; input.steer = 0; input.drift = false;
+  input.throttle = 0; input.brake = 0; input.steer = 0; input.drift = false; input.reverse = false;
   boostHeld = false;
   keys.clear();
   for (const key of Object.keys(touchState)) touchState[key] = false;
@@ -185,7 +185,7 @@ function resetInput() {
 function readGamepadInput() {
   const pads = navigator.getGamepads?.() || [];
   const pad = Array.from(pads).find((candidate) => candidate?.connected && candidate.mapping === 'standard');
-  if (!pad) return { steer: 0, throttle: 0, brake: 0, drift: false, boost: false };
+  if (!pad) return { steer: 0, throttle: 0, brake: 0, drift: false, boost: false, reverse: false };
   const axis = Number(pad.axes?.[0]) || 0;
   const deadzone = 0.14;
   const steer = Math.abs(axis) <= deadzone ? 0 : -Math.sign(axis) * (Math.abs(axis) - deadzone) / (1 - deadzone);
@@ -195,7 +195,8 @@ function readGamepadInput() {
     brake: trigger(6),
     throttle: trigger(7),
     drift: Boolean(pad.buttons?.[0]?.pressed),
-    boost: Boolean(pad.buttons?.[1]?.pressed)
+    boost: Boolean(pad.buttons?.[1]?.pressed),
+    reverse: Boolean(pad.buttons?.[3]?.pressed)
   };
 }
 
@@ -208,6 +209,7 @@ function updateInput() {
   input.throttle = Math.max(Number(keys.has('arrowup') || keys.has('w') || touchState.throttle), gamepad.throttle);
   input.brake = Math.max(Number(keys.has('arrowdown') || keys.has('s') || touchState.brake), gamepad.brake);
   input.drift = keys.has('c') || touchState.drift || gamepad.drift;
+  input.reverse = keys.has('r') || touchState.reverse || gamepad.reverse;
   // Keys are stored in lower-case; using 'Shift' here silently disabled keyboard nitro.
   boostHeld = keys.has('shift') || keys.has('x') || touchState.boost || gamepad.boost;
   physics?.setInput(input);
@@ -328,7 +330,7 @@ function tickRace(dt) {
   audio.update(playerSpeed, input.throttle, currentBoost, input.drift);
 
   el.speed.textContent = formatInt(playerSpeed * 3.6, 3);
-  el.gear.textContent = player.reverse ? 'REVERSE' : `GEAR ${Math.max(1, Math.min(8, Math.floor(playerSpeed / 8.7) + 1))}`;
+  el.gear.textContent = player.reverse || input.reverse ? 'REVERSE' : `GEAR ${Math.max(1, Math.min(8, Math.floor(playerSpeed / 8.7) + 1))}`;
   el.distance.textContent = formatInt(player.distance, 4);
   el.position.textContent = `P ${relativeRank}/6`;
   el.rpm.style.width = `${clamp(19 + playerSpeed / 75 * 81, 0, 100)}%`;

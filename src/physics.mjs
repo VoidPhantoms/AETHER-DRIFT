@@ -101,7 +101,8 @@ export class VehiclePhysics {
       throttle: clamp(Number(next.throttle) || 0, 0, 1),
       brake: clamp(Number(next.brake) || 0, 0, 1),
       steer: clamp(Number(next.steer) || 0, -1, 1),
-      drift: next.drift ? 1 : 0
+      drift: next.drift ? 1 : 0,
+      reverse: Boolean(next.reverse)
     };
   }
   triggerBoost() { this.boostPulse = Math.min(1.2, this.boostPulse + 0.78); }
@@ -210,26 +211,28 @@ export class VehiclePhysics {
       this.enforceSafetyEnvelope();
       const signedForwardSpeed = this.forwardSpeed();
       const speed = Math.abs(signedForwardSpeed);
-      const reverseMode = this.input.brake > 0 && signedForwardSpeed <= 1;
-      const forwardBrakeMode = this.input.throttle > 0 && signedForwardSpeed < -1;
+      const reverseMode = Boolean(this.input.reverse);
       const capBlend = clamp((this.preset.maxSpeed - speed) / 10, 0, 1);
       const reverseCapBlend = clamp((this.preset.maxReverseSpeed - speed) / 4, 0, 1);
       let engine = 0;
-      let brakeForce = 0;
-      if (reverseMode) {
-        // Brake while moving forward; once nearly stopped, the same control engages reverse.
-        engine = -this.input.brake * Math.abs(this.preset.engine) * reverseCapBlend;
-      } else if (forwardBrakeMode) {
-        // Throttle first brakes reverse motion before driving forward.
-        brakeForce = this.input.throttle * this.preset.brake;
-      } else {
-        engine = this.input.throttle * Math.abs(this.preset.engine) * capBlend;
-        brakeForce = this.input.brake * this.preset.brake;
+      let brakeForce = this.input.brake * this.preset.brake;
+      if (this.input.throttle > 0) {
+        // A direction change brakes first; reverse/forward torque engages near standstill.
+        const movingAgainstSelectedDirection = reverseMode
+          ? signedForwardSpeed > 1
+          : signedForwardSpeed < -1;
+        if (movingAgainstSelectedDirection) {
+          brakeForce = Math.max(brakeForce, this.input.throttle * this.preset.brake);
+        } else if (brakeForce <= 0) {
+          engine = this.input.throttle * Math.abs(this.preset.engine) *
+            (reverseMode ? -reverseCapBlend : capBlend);
+        }
       }
+      if (brakeForce > 0) engine = 0;
       if (this.boostPulse > 0 && engine > 0) engine *= 1.38;
       // Smooth steering at the fixed simulation rate; reduce lock progressively at speed.
       this.steerFiltered += (this.input.steer - this.steerFiltered) * (1 - Math.exp(-14 * FIXED_DT));
-      const steerAngle = this.steerFiltered * this.preset.steering * clamp(32 / (speed + 18), 0.38, 1.1);
+      const steerAngle = this.steerFiltered * this.preset.steering * clamp(32 / (speed + 18), 0.38, 1.1) * (signedForwardSpeed < -0.5 ? -1 : 1);
       this.lastEngineForce = engine;
       this.lastBrakeForce = brakeForce;
       this.lastSteerAngle = steerAngle;
@@ -306,6 +309,7 @@ export class VehiclePhysics {
       speed: Math.abs(this.forwardSpeed()),
       forwardSpeed: this.forwardSpeed(),
       reverse: this.forwardSpeed() < -0.35,
+      reverseSelected: Boolean(this.input.reverse),
       reverseSpeedLimit: this.preset.maxReverseSpeed,
       damage: this.damage,
       distance: this.distance,
