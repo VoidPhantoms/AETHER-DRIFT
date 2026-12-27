@@ -260,9 +260,16 @@ export class VehiclePhysics {
       this.lateralSpeed += (lateralTarget - this.lateralSpeed) * (1 - Math.exp(-11 * FIXED_DT));
 
       this.lastSteerAngle = this.steerFiltered * this.preset.steering;
+      let speed = this.speedMps;
+      const speedBlend = clamp((this.preset.maxSpeed - speed) / 10, 0, 1);
+      const braking = this.input.brake > 0;
+      const engineForce = braking ? 0 : this.input.throttle * this.preset.engine * speedBlend;
+      const brakeForce = this.input.brake * this.preset.brake;
+      this.lastEngineForce = engineForce;
+      this.lastBrakeForce = brakeForce;
       for (let i = 0; i < this.controller.numWheels(); i += 1) {
-        this.controller.setWheelEngineForce(i, 0);
-        this.controller.setWheelBrake(i, 0);
+        this.controller.setWheelEngineForce(i, engineForce * (i >= 2 ? 1 : 0.28));
+        this.controller.setWheelBrake(i, brakeForce);
         this.controller.setWheelFrictionSlip(
           i, i >= 2 && this.input.drift ? this.preset.driftGrip : this.preset.grip
         );
@@ -286,16 +293,12 @@ export class VehiclePhysics {
 
       this.enforceSafetyEnvelope();
 
-      const speed = this.speedMps;
-      const speedBlend = clamp((this.preset.maxSpeed - speed) / 10, 0, 1);
-      const braking = this.input.brake > 0;
+      speed = this.speedMps;
       const throttleAcceleration = 8.4 * (this.preset.engine / PRESETS.pro.engine) *
         this.input.throttle * speedBlend;
       const boostAcceleration = this.boostPulse > 0 && this.input.throttle > 0 ? 3.6 : 0;
       const rollingDrag = 0.28 + speed * 0.0025;
 
-      this.lastEngineForce = braking ? 0 : this.input.throttle * this.preset.engine * speedBlend;
-      this.lastBrakeForce = this.input.brake * this.preset.brake;
       if (braking) {
         this.speedMps = Math.max(0, speed - 17.5 * this.input.brake * FIXED_DT);
       } else {
