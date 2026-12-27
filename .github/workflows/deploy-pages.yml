@@ -333,6 +333,9 @@ jobs:
             echo "Syntax check: $module"
             node --check "$module"
           done
+          echo 'Generated vehicle engine configuration:'
+          grep -nE 'PRESETS|engine:|let engine =|setWheelEngineForce' _site/src/core.mjs _site/src/physics.mjs
+          echo 'Running deterministic physics contract:'
           node _site/tests/physics-contract.cjs
 
           # Enforce the HTML hidden state after all component display declarations.
