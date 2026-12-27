@@ -267,6 +267,49 @@ jobs:
           physics_path.write_text(physics)
           print('Control upgrade applied: left/right signs unified, pointer capture fixed, steering smoothed.')
           PY
+          # GitHub Edition: remove CrazyGames runtime integration and use local browser saves.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          main_path = Path('_site/src/main.mjs')
+          source = main_path.read_text()
+          bridge_pattern = r"class CrazyGamesBridge \\{.*?\\nconst platform = new CrazyGamesBridge\\(\\);"
+          replacement = """class GitHubEditionBridge {
+            async init() {
+              el.platformLabel.textContent = 'GITHUB EDITION';
+              return true;
+            }
+            loadingStop() {}
+            gameplayStart() {}
+            gameplayStop() {}
+            async get(key) {
+              try { return localStorage.getItem(key); } catch { return null; }
+            }
+            async set(key, value) {
+              try { localStorage.setItem(key, value); return true; } catch { return false; }
+            }
+          }
+          const platform = new GitHubEditionBridge();"""
+          source, count = re.subn(bridge_pattern, lambda _: replacement, source, count=1, flags=re.S)
+          if count != 1 or 'class GitHubEditionBridge' not in source or 'new GitHubEditionBridge()' not in source:
+              raise SystemExit('Could not replace platform bridge with GitHub Edition storage.')
+          if 'CrazyGames' in source:
+              raise SystemExit('CrazyGames runtime code remains in GitHub Edition bundle source.')
+          main_path.write_text(source)
+
+          html_path = Path('_site/index.html')
+          html = html_path.read_text()
+          html, removed = re.subn(r'\\s*<!-- Official CrazyGames SDK v3.*?-->\\s*<script[^>]+sdk\\.crazygames\\.com[^>]*></script>', '', html, count=1, flags=re.S|re.I)
+          if removed == 0:
+              html, _ = re.subn(r'<script[^>]+sdk\\.crazygames\\.com[^>]*></script>', '', html, count=1, flags=re.I)
+          html = html.replace('3D SYSTEMS ONLINE', 'GITHUB EDITION')
+          if 'sdk.crazygames.com' in html:
+              raise SystemExit('CrazyGames SDK script remains in GitHub Edition HTML.')
+          html_path.write_text(html)
+          print('GitHub Edition installed: no CrazyGames SDK/runtime; localStorage save adapter active.')
+          PY
+
           # Add scalable terrain and cloud volume silhouettes without expensive per-frame simulation.
           python3 - <<'PY'
           from pathlib import Path
@@ -332,9 +375,9 @@ jobs:
 
           html_path = Path('_site/index.html')
           html = html_path.read_text()
-          html = html.replace('<kbd>A / D</kbd><b>STEER</b><small>Progressive steering with tyre grip and chassis inertia.</small>', '<kbd>A / D · ◀ / ▶</kbd><b>STEER</b><small>Left turns left; right turns right. Hold to steer smoothly.</small>')
+          html = html.replace('<kbd>A / D</kbd><b>STEER</b><small>Progressive steering with tyre grip and chassis inertia.</small>', '<kbd>A / D · ← / →</kbd><b>STEER</b><small>Hold LEFT or RIGHT to steer. W / ↑ accelerates; S / ↓ brakes.</small>')
           html = html.replace('<button type="button" data-control="left" aria-label="Steer left">‹</button><button type="button" data-control="right" aria-label="Steer right">›</button>', '<button type="button" data-control="left" aria-label="Steer left"><span>◀</span><small>LEFT</small></button><button type="button" data-control="right" aria-label="Steer right"><span>▶</span><small>RIGHT</small></button>')
-          html = html.replace('W / ↑ THROTTLE · A / D STEER · C DRIFT · SHIFT NITRO', 'W / ↑ ACCELERATE · A / ← LEFT · D / → RIGHT · S / ↓ BRAKE · C DRIFT · SHIFT / X NITRO')
+          html = html.replace('W / ↑ THROTTLE · A / D STEER · C DRIFT · SHIFT NITRO', 'HOLD W / ↑ ACCELERATE · A / ← LEFT · D / → RIGHT · S / ↓ BRAKE · C DRIFT · SHIFT / X NITRO')
           html_path.write_text(html)
           css_path = Path('_site/styles.css')
           css = css_path.read_text()
