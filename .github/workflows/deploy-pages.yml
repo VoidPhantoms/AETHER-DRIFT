@@ -198,7 +198,7 @@ jobs:
           if touch_count != 1:
               raise SystemExit('Expected one touch handler to harden.')
           if 'window.__AETHER_CONTROL_STATE' not in source:
-              source = source.replace('window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });', 'window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\\nwindow.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;', 1)
+              source = source.replace('window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });', 'window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\nwindow.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;', 1)
               source = source.replace('function bindTouchControls() {', "window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\n\nfunction bindTouchControls() {", 1)
           if "document.addEventListener('visibilitychange'" not in source:
               source = source.replace("  window.addEventListener('blur', () => { keys.clear(); resetInput(); });", "  window.addEventListener('blur', () => { keys.clear(); resetInput(); });\n  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetInput(); } });", 1)
