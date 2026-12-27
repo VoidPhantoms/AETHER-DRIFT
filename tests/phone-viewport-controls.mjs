@@ -1,12 +1,16 @@
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const root = process.env.AETHER_SITE_DIR || '.';
 const port = Number(process.env.AETHER_PHONE_PORT || 4207);
 const baseUrl = `http://127.0.0.1:${port}`;
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const artifactDir = process.env.AETHER_TEST_ARTIFACTS;
 
 async function main() {
+  if (artifactDir) await mkdir(artifactDir, { recursive: true });
   const server = spawn('python3', ['-m', 'http.server', String(port), '--directory', root], { stdio: 'ignore' });
   let browser;
   try {
@@ -85,6 +89,13 @@ async function main() {
             control.bottom > result.viewport.height + 0.5) {
           throw new Error(`${profile.label}: touch target is clipped or undersized: ${JSON.stringify({ control, result })}`);
         }
+      }
+      if (artifactDir) {
+        await page.screenshot({
+          path: join(artifactDir, `aether-${profile.label}.png`),
+          fullPage: false,
+          animations: 'disabled'
+        });
       }
       console.log(`PASS ${profile.label}: six touch targets >=56px and all inside ${profile.width}x${profile.height}`);
     }
