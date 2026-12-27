@@ -6,7 +6,7 @@ A cinematic, real-time 3D hypercar racer by VOIDPHANTOMS. The project is designe
 
 | Action | Keyboard | Touch | Standard gamepad |
 |---|---|---|---|
-| Throttle | W / ↑ | Hold THROTTLE | RT |
+| Accelerate | W / ↑ | Hold ACCELERATE | RT |
 | Brake | S / ↓ | Hold BRAKE | LT |
 | Steer left / right | A / D or ← / → | LEFT / RIGHT | Left stick |
 | Drift | C | DRIFT | A |
