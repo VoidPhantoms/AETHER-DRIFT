@@ -160,7 +160,7 @@ jobs:
               raise SystemExit('Physics collider-count contract does not match expected baseline.')
           test = test.replace(old_world_count, new_world_count, 1)
           edge_assert = "  assert.equal(physics.world.colliders[0].desc.dimensions[0], 22, 'ground support must be constrained so the car can leave the course');"
-          seam_assert = edge_assert + chr(10) + "  assert.equal(physics.world.colliders.filter(c => c.desc.dimensions?.[0] === 13.5 && c.desc.dimensions?.[1] === 0.09 && c.desc.dimensions?.[2] === 9.35).length, 126, 'curved road strips must remain present and overlapping');" + chr(10) + "  assert.equal(physics.world.colliders.filter(c => c.desc.dimensions?.[0] === 0.22 && c.desc.dimensions?.[1] === 0.54 && c.desc.dimensions?.[2] === 9.5).length, 252, 'all 126 track sections must retain paired solid edge barriers');" + chr(10) + "  assert.deepEqual(physics.world.colliders[physics.world.colliders.length - 1].desc.dimensions, [1.03, 0.38, 2.12], 'player chassis collision shape must clear the suspension and road surface');"
+          seam_assert = edge_assert + chr(10) + "  assert.equal(physics.world.colliders.filter(c => c.desc.dimensions?.[0] === 13.5 && c.desc.dimensions?.[1] === 0.09 && c.desc.dimensions?.[2] === 9.35).length, 126, 'curved road strips must remain present and overlapping');" + chr(10) + "  assert.equal(physics.world.colliders.filter(c => c.desc.dimensions?.[0] === 0.22 && c.desc.dimensions?.[1] === 0.54 && c.desc.dimensions?.[2] === 9.5).length, 252, 'all 126 track sections must retain paired solid edge barriers');" + chr(10) + "  assert.deepEqual(physics.world.colliders[physics.world.colliders.length - 1].desc.dimensions, [1.03, 0.30, 2.12], 'player chassis underbody collision shape must maintain road clearance');"
           if test.count(edge_assert) != 1:
               raise SystemExit('Ground collider assertion point missing.')
           test = test.replace(edge_assert, seam_assert, 1)
@@ -261,7 +261,7 @@ jobs:
           # Keep the original curved road collision strips and reduce only the hidden
           # chassis collider height so it cannot scrape the road when the suspension compresses.
           old_chassis_shape = 'R.ColliderDesc.cuboid(1.03, 0.62, 2.12)' + chr(10) + '        .setDensity(260)'
-          new_chassis_shape = 'R.ColliderDesc.cuboid(1.03, 0.38, 2.12)' + chr(10) + '        .setDensity(260)'
+          new_chassis_shape = 'R.ColliderDesc.cuboid(1.03, 0.30, 2.12)' + chr(10) + '        .setDensity(260)'
           if physics.count(old_chassis_shape) != 1:
               raise SystemExit('Expected one player chassis collider geometry.')
           physics = physics.replace(old_chassis_shape, new_chassis_shape, 1)
