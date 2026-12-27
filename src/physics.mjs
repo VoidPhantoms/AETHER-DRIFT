@@ -232,6 +232,13 @@ export class VehiclePhysics {
       -this.maxLaneOffset,
       this.maxLaneOffset
     );
+    const backwardSpeed = velocity.x * frame.forwardX + velocity.z * frame.forwardZ;
+    if (backwardSpeed < -0.8) {
+      // Reject true backward solver motion: stop this frame's progress, never reverse.
+      this.speedMps = 0;
+      this.lastProgressSpeed = 0;
+      this.lateralSpeed = 0;
+    }
     const lateralVelocity = velocity.x * frame.sideX + velocity.z * frame.sideZ;
     this.lateralSpeed = clamp(lateralVelocity, -8, 8);
     // Forward speed is an independent arcade state, never copied from solver velocity.
@@ -275,13 +282,12 @@ export class VehiclePhysics {
       if (Number.isFinite(impact) && impact > 2.2 && speedBeforeStep > 7) {
         this.contactImpulse = Math.max(this.contactImpulse, impact);
         this.damage = clamp(this.damage + Math.min(7, impact * 0.48), 0, 100);
-        this.speedMps = Math.max(0, this.speedMps - Math.min(3.2, impact * 0.025));
       }
 
       this.enforceSafetyEnvelope();
 
       const speed = this.speedMps;
-      const speedBlend = clamp((this.preset.maxSpeed - speed) / 12, 0, 1);
+      const speedBlend = clamp((this.preset.maxSpeed - speed) / 10, 0, 1);
       const braking = this.input.brake > 0;
       const throttleAcceleration = 8.4 * (this.preset.engine / PRESETS.pro.engine) *
         this.input.throttle * speedBlend;
