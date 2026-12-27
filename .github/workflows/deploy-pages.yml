@@ -168,6 +168,10 @@ jobs:
           if source.count(old_keys) != 1:
               raise SystemExit('Expected one keyboard key-state mapping to normalize.')
           source = source.replace(old_keys, new_keys, 1)
+          for old_key, new_key in [('ArrowLeft','arrowleft'),('ArrowRight','arrowright'),('ArrowUp','arrowup'),('ArrowDown','arrowdown')]:
+              source = source.replace("keys.has('" + old_key + "')", "keys.has('" + new_key + "')")
+          if any("keys.has('" + key + "')" in source for key in ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']):
+              raise SystemExit('Arrow key comparisons must use the normalized lowercase key names.')
           import re
           new_touch = """function bindTouchControls() {
             document.querySelectorAll('[data-control]').forEach((button) => {
@@ -466,6 +470,18 @@ jobs:
                   throw new Error('Touch control contract failed: ' + JSON.stringify(controls));
                 }
                 console.log('PASS tablet-portrait: left/right direction and multi-touch hold/release.');
+                const keyboard = await page.evaluate(() => {
+                  const send = (type, key) => document.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
+                  send('keydown', 'ArrowLeft');
+                  const left = window.__AETHER_CONTROL_STATE().steer;
+                  send('keyup', 'ArrowLeft');
+                  send('keydown', 'ArrowRight');
+                  const right = window.__AETHER_CONTROL_STATE().steer;
+                  send('keyup', 'ArrowRight');
+                  return { left, right };
+                });
+                if (keyboard.left !== 1 || keyboard.right !== -1) throw new Error('Arrow-key direction contract failed: ' + JSON.stringify(keyboard));
+                console.log('PASS tablet-portrait: keyboard arrow steering direction.');
                 const driving = await page.evaluate(async () => {
                   const send = (key, type, pointerId) => document.querySelector('[data-control="' + key + '"]').dispatchEvent(
                     new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType: 'touch', isPrimary: true })
