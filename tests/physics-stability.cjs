@@ -122,6 +122,11 @@ class World {
   const initialDistance = physics.distance;
   for (let i = 0; i < 120; i += 1) physics.step(1 / 60);
   const leftLane = physics.snapshot();
+  console.log('DEBUG left lane state:', JSON.stringify({
+    laneOffset: leftLane.laneOffset, lateralSpeed: physics.lateralSpeed,
+    steerFiltered: physics.steerFiltered, speedMps: physics.speedMps,
+    distance: physics.distance, input: physics.input
+  }));
   assert(leftLane.laneOffset < -1, 'left steering must move the car across the track');
   assert(Math.abs(leftLane.laneOffset) <= leftLane.maxLaneOffset + 0.001, 'lane offset must stay inside the road boundary');
   assert(leftLane.trackPathError < 0.001, 'vehicle position must remain on the track spline');
