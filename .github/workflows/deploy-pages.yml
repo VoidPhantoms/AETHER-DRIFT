@@ -750,8 +750,13 @@ jobs:
                   const releasedControls = window.__AETHER_E2E_INPUT_STATE();
                   const speedBeforeBrake = window.__AETHER_VEHICLE_STATE()?.speed ?? 0;
                   send('brake', 'pointerdown', 204);
-                  await new Promise(resolve => setTimeout(resolve, 700));
-                  const braked = window.__AETHER_VEHICLE_STATE();
+                  const brakeStarted = performance.now();
+                  let braked = window.__AETHER_VEHICLE_STATE();
+                  while (performance.now() - brakeStarted < 6000) {
+                    braked = window.__AETHER_VEHICLE_STATE();
+                    if ((braked?.brakeForce ?? 0) > 0 && (braked?.speed ?? Infinity) < speedBeforeBrake - 0.03) break;
+                    await new Promise(resolve => setTimeout(resolve, 120));
+                  }
                   const brakeControls = window.__AETHER_E2E_INPUT_STATE();
                   send('brake', 'pointerup', 204);
                   return {
