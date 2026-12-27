@@ -130,6 +130,54 @@ jobs:
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
 
+      - name: Reset race state before sustained-drive acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          source_path = Path('tests/browser-controls.mjs')
+          source = source_path.read_text()
+          error_marker = 'Vehicle lost stable forward drive:'
+          if source.count(error_marker) != 1:
+              raise SystemExit('Expected exactly one sustained-drive failure marker.')
+          if 'AETHER_E2E_FRESH_GRID_RESET' in source:
+              raise SystemExit('Fresh-grid reset already applied; refusing duplicate injection.')
+          error_at = source.index(error_marker)
+          function_at = source.rfind('async function ', 0, error_at)
+          if function_at < 0:
+              raise SystemExit('Could not locate the sustained-drive async test function.')
+          open_at = source.find('{', function_at)
+          header = source[function_at:open_at]
+          if open_at < 0 or 'page' not in header:
+              raise SystemExit('Sustained-drive helper does not expose the expected Playwright page.')
+          reset = '''
+            // AETHER_E2E_FRESH_GRID_RESET: steering/gamepad acceptance can place the car near a rail.
+            // Restart the physics world so the sustained-throttle test measures straight-line drive,
+            // not a collision or steering manoeuvre performed by earlier independent tests.
+            await page.locator('#pauseBtn').click();
+            await page.locator('#restartBtn').click();
+            const freshGridDeadline = Date.now() + 15000;
+            let freshGrid = null;
+            while (Date.now() < freshGridDeadline) {
+              freshGrid = await page.evaluate(() => window.__AETHER_DEBUG_STATE?.() ?? null);
+              if (freshGrid?.mode === 'race' && !freshGrid.paused &&
+                  freshGrid.vehicle?.distance < 0.5 &&
+                  freshGrid.vehicle?.wheelCount === 4 &&
+                  freshGrid.vehicle?.position?.y > 0.75) break;
+              await new Promise(resolve => setTimeout(resolve, 75));
+            }
+            if (!freshGrid || freshGrid.mode !== 'race' || freshGrid.paused ||
+                freshGrid.vehicle?.distance >= 0.5 || freshGrid.vehicle?.wheelCount !== 4 ||
+                freshGrid.vehicle?.position?.y <= 0.75) {
+              throw new Error('Fresh race grid reset failed before sustained drive: ' + JSON.stringify(freshGrid));
+            }
+          '''
+          source = source[:open_at + 1] + reset + source[open_at + 1:]
+          source_path.write_text(source)
+          print('Isolated sustained-drive physics test from prior steering tests.')
+          PY
+
       - name: Run real-browser controls, physics and graphics acceptance
         env:
           AETHER_SITE_DIR: _site
