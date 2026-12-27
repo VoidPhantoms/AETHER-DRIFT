@@ -5,6 +5,7 @@ import { AetherScene } from './scene.mjs';
 import { VehiclePhysics } from './physics.mjs';
 import { TRACKS, SKINS, PRESETS, SAVE_KEY, LEGACY_SAVE_KEY, RACE_DISTANCE, ROAD_HALF_WIDTH, clamp, formatClock, formatInt, safeLoad, trackCenter, trackYaw, buildRivalGrid } from './core.mjs';
 import { AetherAudio } from './audio.mjs';
+import { installVehicleVisualEffects } from './visual-effects.mjs';
 
 window.__AETHER_BOOT_STARTED = true;
 if (window.__AETHER_BOOT_WATCHDOG) clearTimeout(window.__AETHER_BOOT_WATCHDOG);
@@ -358,6 +359,7 @@ function onKeyUp(event) { keys.delete(event.key.toLowerCase()); }
 
 if (e2eEnabled) {
   window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });
+  window.__AETHER_VISUAL_STATE = () => scene?.getVisualEffectsSnapshot?.() ?? null;
   window.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;
   window.__AETHER_E2E_INPUT_STATE = () => ({ ...touchState, ...input, touchThrottle: touchState.throttle, physicsInput: physics?.input ? { ...physics.input } : null });
   window.__AETHER_E2E_SET_VELOCITY = (velocity) => {
@@ -502,6 +504,7 @@ async function boot() {
   const gltf = await loader.loadAsync(assetUrl);
   setLoading(48, 'BUILDING THE WORLD');
   scene = new AetherScene(THREE, el.canvas, gltf.scene);
+  installVehicleVisualEffects(THREE, scene);
   scene.setTrack(selectedTrack); scene.setSkin(selectedSkin);
   // The selected label and the active renderer profile must always match.
   // setQuality applies mobile-specific budgets internally without silently changing the profile.
