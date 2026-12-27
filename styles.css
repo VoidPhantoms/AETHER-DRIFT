@@ -94,3 +94,25 @@ button:focus-visible,a:focus-visible{outline:2px solid #8eeaff;outline-offset:4p
   .touch-pedals{gap:5px}
   .game-footer{display:none}
 }
+
+
+/* Compact landscape phones: keep steering and four pedals inside narrow widths. */
+@media (orientation:landscape) and (max-height:480px) and (max-width:720px){
+  .race-touch{
+    gap:4px;
+    padding-left:max(6px,env(safe-area-inset-left,0px));
+    padding-right:max(6px,env(safe-area-inset-right,0px));
+  }
+  .touch-steering{gap:4px}
+  .touch-steering button{width:56px!important;height:56px!important;min-width:56px!important;min-height:56px!important}
+  .touch-pedals{
+    display:grid!important;
+    grid-template-columns:repeat(2,minmax(56px,1fr));
+    grid-template-rows:repeat(2,minmax(56px,1fr));
+    width:clamp(132px,38vw,172px);
+    gap:4px;
+  }
+  .touch-pedals button{width:100%;min-width:56px!important;min-height:56px!important;height:56px!important;padding:0 4px;font-size:8px}
+  .touch-throttle{min-width:56px!important;min-height:60px!important;height:60px!important}
+  .touch-boost{min-width:56px!important}
+}
