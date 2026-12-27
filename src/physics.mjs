@@ -261,9 +261,10 @@ export class VehiclePhysics {
     while (this.accumulator >= FIXED_DT) {
       // Inspect any previous-frame collision impulse before synchronizing the chassis.
       // A detected reverse/recovery frame is consumed without advancing race progress.
-      this.progressBlockedThisStep = false;
       this.enforceSafetyEnvelope();
       if (this.progressBlockedThisStep) {
+        // Consume pending recovery flags raised either inside or immediately before step().
+        this.progressBlockedThisStep = false;
         this.speedMps = 0;
         this.lastProgressSpeed = 0;
         this.lateralSpeed = 0;
@@ -315,6 +316,7 @@ export class VehiclePhysics {
 
       this.enforceSafetyEnvelope();
       if (this.progressBlockedThisStep) {
+        this.progressBlockedThisStep = false;
         this.speedMps = 0;
         this.lastProgressSpeed = 0;
         this.lateralSpeed = 0;
