@@ -298,7 +298,8 @@ function tickRace(dt) {
   raceClock += dt;
   const player = physics.step(dt);
   const playerSpeed = Math.abs(player.speed);
-  if (boostHeld && boostReserve > 0) {
+  const forwardSpeed = Math.max(0, Number.isFinite(player.forwardSpeed) ? player.forwardSpeed : playerSpeed);
+  if (boostHeld && !player.reverse && boostReserve > 0) {
     boostReserve = Math.max(0, boostReserve - dt * 34);
     boostCooldown -= dt;
     if (boostCooldown <= 0) { physics.triggerBoost(); audio.boost(); boostCooldown = 0.92; }
@@ -307,10 +308,10 @@ function tickRace(dt) {
     boostCooldown = Math.min(boostCooldown, 0);
   }
   const currentBoost = clamp(physics.boostPulse / 1.2, 0, 1);
-  topSpeed = Math.max(topSpeed, Math.round(playerSpeed * 3.6));
+  topSpeed = Math.max(topSpeed, Math.round(forwardSpeed * 3.6));
   const playerZ = player.position.z;
   const rivalStates = raceRivals.map((rival, index) => {
-    rival.gap = clamp(rival.gap + (rival.speed - playerSpeed) * dt, -145, RACE_DISTANCE + 220);
+    rival.gap = clamp(rival.gap + (rival.speed - forwardSpeed) * dt, -145, RACE_DISTANCE + 220);
     const z = playerZ - rival.gap;
     const x = trackCenter(z, TRACKS[selectedTrack]) + rival.lane;
     const yaw = trackYaw(z, TRACKS[selectedTrack]);
