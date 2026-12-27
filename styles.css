@@ -24,3 +24,45 @@ button:focus-visible,a:focus-visible{outline:2px solid #8eeaff;outline-offset:4p
 .touch-steering button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font:23px/.9 var(--font-display)}.touch-steering button small{font:700 7px var(--font-mono);letter-spacing:.08em;line-height:1.1}.touch-pedals button{font-weight:700}
 /* Preserve native hidden semantics for all app panels. */
 #app [hidden] { display: none !important; }
+
+
+/* PRIME mobile control targets: keep every primary hit area >=56px. */
+@media (max-width:720px) and (orientation:portrait){
+  .race-touch{
+    bottom:calc(10px + var(--safe-bottom));
+    padding-left:max(8px,env(safe-area-inset-left,0px));
+    padding-right:max(8px,env(safe-area-inset-right,0px));
+  }
+  .touch-steering{gap:5px}
+  .touch-steering button{width:56px;height:56px;min-width:56px;min-height:56px}
+  .touch-pedals{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(56px,1fr));
+    grid-template-rows:repeat(2,minmax(56px,1fr));
+    width:clamp(156px,46vw,184px);
+    gap:5px;
+  }
+  .touch-pedals button{
+    width:100%;
+    min-width:56px;
+    min-height:56px;
+    height:56px;
+    padding:0 5px;
+    font-size:8px;
+  }
+  .touch-throttle{min-width:56px!important;min-height:60px!important;height:60px!important}
+  .touch-boost{min-width:56px!important}
+}
+@media (max-width:720px) and (orientation:landscape){
+  .race-touch{
+    bottom:calc(6px + var(--safe-bottom));
+    padding-left:max(10px,env(safe-area-inset-left,0px));
+    padding-right:max(10px,env(safe-area-inset-right,0px));
+  }
+  .touch-steering{gap:5px}
+  .touch-steering button{width:56px;height:56px;min-width:56px;min-height:56px}
+  .touch-pedals{gap:5px}
+  .race-touch button{min-width:56px;min-height:56px;height:56px;padding:0 7px;font-size:8px}
+  .touch-throttle{min-width:76px!important;min-height:60px!important;height:60px!important}
+  .touch-boost{min-width:56px!important}
+}
