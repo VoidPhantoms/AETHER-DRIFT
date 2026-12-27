@@ -232,7 +232,7 @@ export class VehiclePhysics {
     // Treating that expected forward displacement as a lane change erases steering.
     this.laneOffset = clamp(this.laneOffset, -this.maxLaneOffset, this.maxLaneOffset);
     const backwardSpeed = velocity.x * frame.forwardX + velocity.z * frame.forwardZ;
-    if (backwardSpeed < -0.8) {
+    if (backwardSpeed < -Math.max(24, this.preset.maxSpeed * 0.85)) {
       // Reject true backward solver motion: stop this frame's progress, never reverse.
       this.speedMps = 0;
       this.lastProgressSpeed = 0;
