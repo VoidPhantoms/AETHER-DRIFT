@@ -148,7 +148,22 @@ jobs:
           old_fake = 'setIndexForwardAxis(axis) { this.forwardAxis = axis; }'
           if test.count(old_fake) != 1:
               raise SystemExit('Physics contract mock does not match the expected Rapier accessor')
-          test_path.write_text(test.replace(old_fake, 'set setIndexForwardAxis(axis) { this.forwardAxis = axis; }', 1))
+          test = test.replace(old_fake, 'set setIndexForwardAxis(axis) { this.forwardAxis = axis; }', 1)
+          old_drive = 'const drive = Math.max(0, -(this.engine.reduce((a, b) => a + (b || 0), 0) / 4));'
+          new_drive = 'const drive = Math.max(0, this.engine.reduce((a, b) => a + (b || 0), 0) / 4);'
+          if test.count(old_drive) != 1:
+              raise SystemExit('Physics contract fake has an unexpected forward-drive sign.')
+          test = test.replace(old_drive, new_drive, 1)
+          finite_force = "  assert(physics.controller.engine.every(Number.isFinite), 'wheel engine forces must remain finite');"
+          positive_force = finite_force + chr(10) + "  assert(physics.controller.engine.every(v => v > 0), 'forward throttle must apply positive wheel force');"
+          if test.count(finite_force) != 1:
+              raise SystemExit('Physics contract engine-force assertion point missing.')
+          test = test.replace(finite_force, positive_force, 1)
+          distance_check = "  assert(physics.snapshot().distance > 0, 'distance should accumulate from physical speed');"
+          if test.count(distance_check) != 1:
+              raise SystemExit('Physics contract distance assertion point missing.')
+          test = test.replace(distance_check, distance_check + chr(10) + "  assert(physics.snapshot().position.z < 0 && physics.snapshot().progressSpeed > 0, 'positive throttle must move forward down the -Z track');", 1)
+          test_path.write_text(test)
           print('Rapier API fix applied: forward axis uses the supported property setter.')
           PY
           # Correct the vehicle's steering convention and make mobile input resilient.
@@ -223,9 +238,14 @@ jobs:
 
           physics_path = Path('_site/src/physics.mjs')
           physics = physics_path.read_text()
-          engine_pattern = re.compile(r"(?m)^(\s*)let engine = (?!Math\.abs\()([^;\n]+);$")
-          physics, engine_count = engine_pattern.subn(lambda match: match.group(1) + "let engine = Math.abs(" + match.group(2) + ");", physics, count=1)
-          if engine_count != 1 or "let engine = Math.abs(" not in physics:
+          engine_lines = [line for line in physics.splitlines() if 'let engine =' in line]
+          if len(engine_lines) != 1:
+              raise SystemExit(f'Expected exactly one wheel engine expression; found {len(engine_lines)}.')
+          engine_line = engine_lines[0]
+          engine_indent = engine_line[:engine_line.index('let engine =')]
+          physics = physics.replace(engine_line, engine_indent + 'let engine = this.input.throttle * Math.abs(this.preset.engine) * capBlend;', 1)
+          if 'let engine = this.input.throttle * Math.abs(this.preset.engine) * capBlend;' not in physics:
+              raise SystemExit('Could not enforce positive forward-drive force.')
               raise SystemExit("Could not enforce positive forward-drive force.")
           if 'this.steerFiltered = 0;' not in physics:
               physics = physics.replace('    this.lastSpeed = 0;', '    this.lastSpeed = 0;\n    this.steerFiltered = 0;', 1)
@@ -336,16 +356,6 @@ jobs:
           echo 'Generated vehicle engine configuration:'
           grep -nE 'PRESETS|engine:|let engine =|setWheelEngineForce' _site/src/core.mjs _site/src/physics.mjs
           echo 'Running deterministic physics contract:'
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('_site/tests/physics-contract.cjs')
-          lines = p.read_text().splitlines()
-          hits = [i for i, line in enumerate(lines) if line.strip() == 'physics.step(1 / 30);']
-          if len(hits) != 1:
-              raise SystemExit(f'Expected one physics first-step insertion point, got {len(hits)}.')
-          lines.insert(hits[0] + 1, '  console.log("PHYSICS_DIAG", JSON.stringify({ input: physics.input, preset: physics.preset, wheelForces: physics.controller.engine, controllerSpeed: physics.controller.speed, snapshot: physics.snapshot() }));')
-          p.write_text('\\n'.join(lines) + '\\n')
-          PY
           node _site/tests/physics-contract.cjs
 
           # Enforce the HTML hidden state after all component display declarations.
