@@ -179,7 +179,7 @@ jobs:
           failure_text = 'Throttle remained active after pointer release'
           failure_at = source.index(failure_text)
           print('DEBUG THROTTLE RELEASE ASSERTION:')
-          print(source[max(0, failure_at - 1800):failure_at + 500])
+          print(source[max(0, failure_at - 6000):failure_at + 900])
           PY
 
       - name: Run real-browser controls, physics and graphics acceptance
