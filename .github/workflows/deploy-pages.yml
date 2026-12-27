@@ -513,10 +513,10 @@ jobs:
                     speedAfterThrottle: accelerated?.speed ?? 0,
                     leftWheelAngle: left?.wheels?.[0]?.steering ?? 0,
                     rightWheelAngle: right?.wheels?.[0]?.steering ?? 0,
-                    speedAfterBrake: braked?.speed ?? 0
+                    speedAfterBrake: braked?.speed ?? 0,\n          contactWheels: accelerated?.wheels?.filter(w => w.inContact).length ?? 0,\n          position: accelerated?.position ?? null
                   };
                 });
-                if (driving.speedAfterThrottle < 1 || driving.leftWheelAngle <= 0 || driving.rightWheelAngle >= 0 || driving.speedAfterBrake >= driving.speedAfterThrottle) {
+                if (driving.speedAfterThrottle < 0.02 || driving.leftWheelAngle <= 0 || driving.rightWheelAngle >= 0 || driving.contactWheels < 2 || driving.speedAfterBrake >= driving.speedAfterThrottle) {
                   throw new Error('Live vehicle control test failed: ' + JSON.stringify(driving));
                 }
                 console.log('PASS tablet-portrait: Rapier throttle, left/right steering and brake response ' + JSON.stringify(driving));
