@@ -342,6 +342,7 @@ function tickRace(dt) {
 
 function onKeyDown(event) {
   const key = event.key;
+  if (event.repeat && (key === 'Escape' || key === 'p' || key === 'P')) return;
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(key)) event.preventDefault();
   if (key === 'Escape' || key === 'p' || key === 'P') {
     if (mode === 'race' && !paused) pauseRace(); else if (mode === 'race' && paused) resumeRace();
@@ -355,7 +356,7 @@ function onKeyUp(event) { keys.delete(event.key.toLowerCase()); }
 if (e2eEnabled) {
   window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });
   window.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;
-  window.__AETHER_E2E_INPUT_STATE = () => ({ ...input, ...touchState, physicsInput: physics?.input ? { ...physics.input } : null });
+  window.__AETHER_E2E_INPUT_STATE = () => ({ ...input, ...touchState, touchThrottle: touchState.throttle, physicsInput: physics?.input ? { ...physics.input } : null });
   window.__AETHER_DEBUG_STATE = () => ({
     mode, paused, finishing, raceClock, boostHeld, input: { ...input }, touch: { ...touchState },
     physicsInput: physics?.input ? { ...physics.input } : null,
@@ -516,7 +517,20 @@ async function boot() {
   requestAnimationFrame(frame);
 }
 
+let gamepadMenuWasDown = false;
+function pollGamepadMenu() {
+  const pads = navigator.getGamepads?.() || [];
+  const pad = Array.from(pads).find((candidate) => candidate?.connected && candidate.mapping === 'standard');
+  const down = Boolean(pad?.buttons?.[9]?.pressed);
+  if (down && !gamepadMenuWasDown) {
+    if (mode === 'race' && paused) resumeRace();
+    else if (mode === 'race' && !paused) pauseRace();
+  }
+  gamepadMenuWasDown = down;
+}
+
 function frame(now) {
+  pollGamepadMenu();
   const dt = clamp((now - lastFrame) / 1000, 0, 0.25);
   lastFrame = now;
   if (scene) {
