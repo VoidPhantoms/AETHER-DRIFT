@@ -502,12 +502,21 @@ jobs:
                   await new Promise(resolve => setTimeout(resolve, 1200));
                   const accelerated = window.__AETHER_VEHICLE_STATE();
                   send('throttle', 'pointerup', 201);
+                  const waitForSteering = async predicate => {
+                    const started = performance.now();
+                    while (performance.now() - started < 5000) {
+                      const angle = window.__AETHER_VEHICLE_STATE()?.wheels?.[0]?.steering ?? 0;
+                      if (predicate(angle)) return angle;
+                      await new Promise(resolve => requestAnimationFrame(resolve));
+                    }
+                    throw new Error('Steering angle did not reach the requested direction.');
+                  };
                   send('left', 'pointerdown', 202);
-                  await new Promise(resolve => setTimeout(resolve, 320));
+                  const leftWheelAngle = await waitForSteering(angle => angle < -0.02);
                   const left = window.__AETHER_VEHICLE_STATE();
                   send('left', 'pointerup', 202);
                   send('right', 'pointerdown', 203);
-                  await new Promise(resolve => setTimeout(resolve, 320));
+                  const rightWheelAngle = await waitForSteering(angle => angle > 0.02);
                   const right = window.__AETHER_VEHICLE_STATE();
                   send('right', 'pointerup', 203);
                   send('brake', 'pointerdown', 204);
@@ -516,8 +525,8 @@ jobs:
                   send('brake', 'pointerup', 204);
                   return {
                     speedAfterThrottle: accelerated?.speed ?? 0,
-                    leftWheelAngle: left?.wheels?.[0]?.steering ?? 0,
-                    rightWheelAngle: right?.wheels?.[0]?.steering ?? 0,
+                    leftWheelAngle,
+                    rightWheelAngle,
                     speedAfterBrake: braked?.speed ?? 0,
                     contactWheels: accelerated?.wheels?.filter(w => w.inContact).length ?? 0,
                     position: accelerated?.position ?? null,
