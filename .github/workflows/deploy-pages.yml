@@ -158,13 +158,15 @@ jobs:
           source = main.read_text()
           expected_steer = "  input.steer = clamp((Number(right) - Number(left)) + gyroSteer, -1, 1);"
           if source.count(expected_steer) != 1:
-              raise SystemExit('Expected reverse-vehicle steering convention: right-minus-left.')
+              raise SystemExit('Expected inverted steering mapping exactly once.')
+          source = source.replace(expected_steer, "  input.steer = clamp((Number(left) - Number(right)) - gyroSteer, -1, 1);", 1)
           old_keys = "  keys.add(key);\n}\nfunction onKeyUp(event) { keys.delete(event.key); }"
           new_keys = "  keys.add(key.toLowerCase());\n}\nfunction onKeyUp(event) { keys.delete(event.key.toLowerCase()); }"
           if source.count(old_keys) != 1:
               raise SystemExit('Expected one keyboard key-state mapping to normalize.')
           source = source.replace(old_keys, new_keys, 1)
-          source = source.replace('gyroValue = clamp(-(event.gamma - gyroBias) / 28, -1, 1);', 'gyroValue = clamp((event.gamma - gyroBias) / 28, -1, 1);', 1)
+          if 'gyroValue = clamp(-(event.gamma - gyroBias) / 28, -1, 1);' not in source:
+              source = source.replace('gyroValue = clamp((event.gamma - gyroBias) / 28, -1, 1);', 'gyroValue = clamp(-(event.gamma - gyroBias) / 28, -1, 1);', 1)
           for old_key, new_key in [('ArrowLeft','arrowleft'),('ArrowRight','arrowright'),('ArrowUp','arrowup'),('ArrowDown','arrowdown')]:
               source = source.replace("keys.has('" + old_key + "')", "keys.has('" + new_key + "')")
           if any("keys.has('" + key + "')" in source for key in ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']):
@@ -221,6 +223,10 @@ jobs:
 
           physics_path = Path('_site/src/physics.mjs')
           physics = physics_path.read_text()
+          engine_pattern = re.compile(r"(?m)^(\s*)let engine = (?!Math\.abs\()([^;\n]+);$")
+          physics, engine_count = engine_pattern.subn(lambda match: match.group(1) + "let engine = Math.abs(" + match.group(2) + ");", physics, count=1)
+          if engine_count != 1 or "let engine = Math.abs(" not in physics:
+              raise SystemExit("Could not enforce positive forward-drive force.")
           if 'this.steerFiltered = 0;' not in physics:
               physics = physics.replace('    this.lastSpeed = 0;', '    this.lastSpeed = 0;\n    this.steerFiltered = 0;', 1)
           old_steer = '      const steerAngle = this.input.steer * this.preset.steering * clamp(24 / (speed + 8), 0.32, 1);'
@@ -307,16 +313,20 @@ jobs:
           html_path = Path('_site/index.html')
           html = html_path.read_text()
           html = html.replace('<kbd>A / D</kbd><b>STEER</b><small>Progressive steering with tyre grip and chassis inertia.</small>', '<kbd>A / D · ◀ / ▶</kbd><b>STEER</b><small>Left turns left; right turns right. Hold to steer smoothly.</small>')
-          html = html.replace('<button type="button" data-control="left" aria-label="Steer left">‹</button><button type="button" data-control="right" aria-label="Steer right">›</button>', '<button type="button" data-control="left" aria-label="Steer left">◀</button><button type="button" data-control="right" aria-label="Steer right">▶</button>')
+          html = html.replace('<button type="button" data-control="left" aria-label="Steer left">‹</button><button type="button" data-control="right" aria-label="Steer right">›</button>', '<button type="button" data-control="left" aria-label="Steer left"><span>◀</span><small>LEFT</small></button><button type="button" data-control="right" aria-label="Steer right"><span>▶</span><small>RIGHT</small></button>')
           html = html.replace('W / ↑ THROTTLE · A / D STEER · C DRIFT · SHIFT NITRO', 'W / ↑ ACCELERATE · A / ← LEFT · D / → RIGHT · S / ↓ BRAKE · C DRIFT · SHIFT / X NITRO')
           html_path.write_text(html)
           css_path = Path('_site/styles.css')
           css = css_path.read_text()
           css = css.replace('.race-touch button{border:1px solid', '.race-touch button{user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;border:1px solid')
+          css += '\n.touch-steering button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font:23px/.9 var(--font-display)}.touch-steering button small{font:700 7px var(--font-mono);letter-spacing:.08em;line-height:1.1}.touch-pedals button{font-weight:700}\n'
           css_path.write_text(css)
           print('Terrain and input UI upgrade applied: ridged terrain, cloud banks, explicit direction labels.')
           PY
           grep -Fq 'this.controller.setIndexForwardAxis = 2;' _site/src/physics.mjs
+          grep -Fq 'let engine = Math.abs(' _site/src/physics.mjs
+          grep -Fq 'Number(left) - Number(right)' _site/src/main.mjs
+          ! grep -Fq 'Number(right) - Number(left)' _site/src/main.mjs
           ! grep -Fq 'this.controller.setIndexForwardAxis(2)' _site/src/physics.mjs
           echo 'Checking generated JavaScript modules before running the physics contract...'
           for module in _site/src/*.mjs _site/tests/physics-contract.cjs; do
@@ -489,7 +499,7 @@ jobs:
                   const released = window.__AETHER_CONTROL_STATE();
                   return { left: left.steer, right: right.steer, multiTouchHeld: multiTouchHeld.throttle, released: released.throttle };
                 });
-                if (controls.left !== -1 || controls.right !== 1 || controls.multiTouchHeld !== true || controls.released !== false) {
+                if (controls.left !== 1 || controls.right !== -1 || controls.multiTouchHeld !== true || controls.released !== false) {
                   throw new Error('Touch control contract failed: ' + JSON.stringify(controls));
                 }
                 console.log('PASS tablet-portrait: left/right direction and multi-touch hold/release.');
@@ -506,7 +516,7 @@ jobs:
                   send('keyup', 'ArrowRight');
                   return { left, right };
                 });
-                if (keyboard.left !== -1 || keyboard.right !== 1) throw new Error('Arrow-key direction contract failed: ' + JSON.stringify(keyboard));
+                if (keyboard.left !== 1 || keyboard.right !== -1) throw new Error('Arrow-key direction contract failed: ' + JSON.stringify(keyboard));
                 console.log('PASS tablet-portrait: keyboard arrow steering direction.');
                 const driving = await page.evaluate(async () => {
                   const send = (key, type, pointerId) => document.querySelector('[data-control="' + key + '"]').dispatchEvent(
@@ -530,11 +540,12 @@ jobs:
                     throw new Error('Steering angle did not reach the requested direction.');
                   };
                   send('left', 'pointerdown', 202);
-                  const leftWheelAngle = await waitForSteering(angle => angle < -0.02);
+                  const leftWheelAngle = await waitForSteering(angle => angle > 0.02);
                   send('left', 'pointerup', 202);
                   send('right', 'pointerdown', 203);
-                  const rightWheelAngle = await waitForSteering(angle => angle > 0.02);
+                  const rightWheelAngle = await waitForSteering(angle => angle < -0.02);
                   send('right', 'pointerup', 203);
+                  const speedBeforeBrake = window.__AETHER_VEHICLE_STATE()?.speed ?? 0;
                   send('brake', 'pointerdown', 204);
                   await new Promise(resolve => setTimeout(resolve, 700));
                   const braked = window.__AETHER_VEHICLE_STATE();
@@ -544,6 +555,7 @@ jobs:
                     speedAfterThrottle: accelerated?.speed ?? 0,
                     speedAfterThrottleRelease: released?.speed ?? 0,
                     speedAfterBrake: braked?.speed ?? 0,
+                    speedBeforeBrake,
                     distanceDelta: (accelerated?.distance ?? 0) - (before?.distance ?? 0),
                     progressSpeed: accelerated?.progressSpeed ?? 0,
                     leftWheelAngle,
@@ -559,8 +571,8 @@ jobs:
                 });
                 if (driving.speedAfterThrottle < 0.02 || driving.distanceDelta < 0.08 || driving.progressSpeed <= 0 ||
                     driving.leftWheelAngle >= 0 || driving.rightWheelAngle <= 0 || driving.contactWheels < 2 ||
-                    driving.engineForceAfterThrottle > -100 || driving.physicsThrottleAfterRelease !== 0 || driving.touchThrottleAfterRelease !== false ||
-                    driving.brakeForce <= 0 || driving.physicsBrakeDuringBrake !== 1 || driving.speedAfterBrake >= driving.speedAfterThrottle) {
+                    driving.engineForceAfterThrottle < 100 || driving.physicsThrottleAfterRelease !== 0 || driving.touchThrottleAfterRelease !== false ||
+                    driving.brakeForce <= 0 || driving.physicsBrakeDuringBrake !== 1 || driving.speedAfterBrake >= driving.speedBeforeBrake) {
                   throw new Error('Live vehicle control test failed: ' + JSON.stringify(driving));
                 }
                 console.log('PASS tablet-portrait: forward track progress, direction, throttle release and braking ' + JSON.stringify(driving));
