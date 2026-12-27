@@ -204,7 +204,9 @@ function updateInput() {
   const right = keys.has('arrowright') || keys.has('d') || touchState.right;
   const gamepad = readGamepadInput();
   const gyroSteer = gyroEnabled ? gyroValue : 0;
-  input.steer = clamp(Number(left) - Number(right) + gamepad.steer - gyroSteer, -1, 1);
+  // Simultaneous LEFT + RIGHT is an explicit neutral command, even when
+  // another input device or tilt sensor is connected at the same time.
+  input.steer = left && right ? 0 : clamp(Number(left) - Number(right) + gamepad.steer - gyroSteer, -1, 1);
   input.throttle = Math.max(Number(keys.has('arrowup') || keys.has('w') || touchState.throttle), gamepad.throttle);
   input.brake = Math.max(Number(keys.has('arrowdown') || keys.has('s') || touchState.brake), gamepad.brake);
   input.drift = keys.has('c') || touchState.drift || gamepad.drift;
