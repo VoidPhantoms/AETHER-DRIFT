@@ -309,6 +309,11 @@ jobs:
           PY
           grep -Fq 'this.controller.setIndexForwardAxis = 2;' _site/src/physics.mjs
           ! grep -Fq 'this.controller.setIndexForwardAxis(2)' _site/src/physics.mjs
+          echo 'Checking generated JavaScript modules before running the physics contract...'
+          for module in _site/src/*.mjs _site/tests/physics-contract.cjs; do
+            echo "Syntax check: $module"
+            node --check "$module"
+          done
           node _site/tests/physics-contract.cjs
 
           # Enforce the HTML hidden state after all component display declarations.
@@ -534,7 +539,7 @@ jobs:
                     brakeForce: braked?.brakeForce ?? 0
                   };
                 });
-                if (driving.speedAfterThrottle < 0.02 || driving.leftWheelAngle >= 0 || driving.rightWheelAngle <= 0 || driving.contactWheels < 2 || driving.engineForce > -100 || driving.brakeForce <= 0) {
+                if (driving.speedAfterThrottle < 0.02 || driving.leftWheelAngle >= 0 || driving.rightWheelAngle <= 0 || driving.contactWheels < 2 || driving.engineForce > -100 || driving.brakeForce <= 0 || !driving.position || driving.position.z > -0.1) {
                   throw new Error('Live vehicle control test failed: ' + JSON.stringify(driving));
                 }
                 console.log('PASS tablet-portrait: Rapier throttle, left/right steering and brake response ' + JSON.stringify(driving));
