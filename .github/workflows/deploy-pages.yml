@@ -248,6 +248,14 @@ jobs:
 
           physics_path = Path('_site/src/physics.mjs')
           physics = physics_path.read_text()
+          # The continuous ground plane already spans the whole track. Remove overlapping
+          # rotated floor slabs that create discontinuity seams under the wheel rays.
+          old_track_floor = "      const floor = this.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(cx, -0.025, z).setRotation(rot));\\n      this.world.createCollider(R.ColliderDesc.cuboid(roadHalfWidth, 0.09, 9.35).setFriction(1.6).setRestitution(0.02), floor);"
+          if physics.count(old_track_floor) != 1:
+              raise SystemExit('Expected exactly one segmented track-floor collider block.')
+          physics = physics.replace(old_track_floor, '      // Continuous ground collider supports all suspension rays; only edge rails are segmented.', 1)
+          if 'cuboid(roadHalfWidth, 0.09, 9.35)' in physics:
+              raise SystemExit('Segmented track floor collider remains active.')
           # Preserve elapsed simulation time when expensive rendering drops frames.
           old_frame_dt = '    const frameDt = clamp(dt, 0, 0.05);'
           new_frame_dt = '    const frameDt = clamp(dt, 0, 1.0);'
@@ -763,6 +771,7 @@ jobs:
                     await new Promise(resolve => setTimeout(resolve, 150));
                   }
                   const held = window.__AETHER_DEBUG_STATE();
+                  if (!checkpoints['9']) checkpoints['9'] = { elapsedMs: performance.now() - start, speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0, distance: held.vehicle?.distance ?? 0, fixedStepCount: held.fixedStepCount, throttle: held.physicsInput?.throttle ?? null, engineForce: held.vehicle?.engineForce ?? 0, mode: held.mode, paused: held.paused, collisionImpulse: held.vehicle?.contactImpulse ?? 0, wheelContacts: held.vehicle?.wheels?.filter(w => w.inContact).length ?? 0 };
                   if (!checkpoints['9']) checkpoints['9'] = { elapsedMs: performance.now() - start, speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0, distance: held.vehicle?.distance ?? 0, fixedStepCount: held.fixedStepCount, throttle: held.physicsInput?.throttle ?? null, engineForce: held.vehicle?.engineForce ?? 0, mode: held.mode, paused: held.paused, collisionImpulse: held.vehicle?.contactImpulse ?? 0 };
                   if (!checkpoints['9']) checkpoints['9'] = { elapsedMs: performance.now() - start, speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0, distance: held.vehicle?.distance ?? 0, fixedStepCount: held.fixedStepCount, throttle: held.physicsInput?.throttle ?? null, engineForce: held.vehicle?.engineForce ?? 0, mode: held.mode, paused: held.paused, collisionImpulse: held.vehicle?.contactImpulse ?? 0 };
                   send('pointerup', 301);
@@ -778,7 +787,7 @@ jobs:
                       engineForce: held.vehicle?.engineForce ?? 0, distance: held.vehicle?.distance ?? 0,
                       speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0,
                       fixedStepCount: held.fixedStepCount, collisionImpulse: held.vehicle?.contactImpulse ?? 0,
-                      position: held.vehicle?.position ?? null },
+                      position: held.vehicle?.position ?? null, velocity: held.vehicle?.velocity ?? null, wheelContacts: held.vehicle?.wheels?.filter(w => w.inContact).length ?? 0 },
                     released: { throttle: released.physicsInput?.throttle ?? null, engineForce: released.vehicle?.engineForce ?? 0,
                       fixedStepCount: released.fixedStepCount } };
                 });
@@ -786,6 +795,7 @@ jobs:
                 if (!cp['3'] || !cp['6'] || !cp['9'] || sustainedDrive.held.mode !== 'race' || sustainedDrive.held.paused ||
                     sustainedDrive.held.throttle !== 1 || sustainedDrive.held.engineForce < 100 ||
                     sustainedDrive.held.fixedStepCount <= sustainedDrive.stepsStart + 300 ||
+                    cp['9'].speed < 5 || cp['9'].progressSpeed < 5 || sustainedDrive.held.speed < 5 || sustainedDrive.held.progressSpeed < 5 || sustainedDrive.held.wheelContacts < 3 ||
                     cp['6'].distance <= cp['3'].distance + 0.12 || cp['9'].distance <= cp['6'].distance + 0.12 ||
                     sustainedDrive.held.distance <= cp['6'].distance + 0.12 || sustainedDrive.released.throttle !== 0 ||
                     sustainedDrive.released.fixedStepCount <= sustainedDrive.held.fixedStepCount) {
