@@ -165,6 +165,12 @@ jobs:
               raise SystemExit('Ground collider assertion point missing.')
           test = test.replace(edge_assert, seam_assert, 1)
           old_sensor_method = '  setRestitution(value) { this.settings.restitution = value; return this; }'
+          new_sensor_method = old_sensor_method + chr(10) + '  setCollisionGroups(value) { this.settings.collisionGroups = value; return this; }'
+          if test.count(old_sensor_method) != 1:
+              raise SystemExit('Test collider descriptor needs collision-group support.')
+          test = test.replace(old_sensor_method, new_sensor_method, 1)
+          sensor_assert = "  assert.equal(physics.world.colliders[0].desc.settings.sensor, true, 'continuous ground must be raycast-only, not a chassis contact surface');"
+          test = test.replace(sensor_assert, "  assert.equal(physics.world.colliders[0].desc.settings.collisionGroups, 0x00020002, 'ground query surface must exclude chassis contacts while remaining raycastable');\\n  assert.equal(physics.world.colliders[physics.world.colliders.length - 1].desc.settings.collisionGroups, 0x0001FFFD, 'player chassis must ignore ground but retain collision with barriers and opponents');")
           new_sensor_method = old_sensor_method + chr(10) + '  setSensor(value) { this.settings.sensor = value; return this; }'
           if test.count(old_sensor_method) != 1:
               raise SystemExit('Test collider descriptor needs the Rapier sensor method.')
@@ -278,10 +284,15 @@ jobs:
           physics_lines.insert(floor_body[0], '      // Continuous ground collider supports all suspension rays; only edge rails are segmented.')
           physics = chr(10).join(physics_lines) + chr(10)
           ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03), ground);"
-          sensor_ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03).setSensor(true), ground);"
+          filtered_ground_line = "    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03).setCollisionGroups(0x00020002), ground);"
           if physics.count(ground_line) != 1:
-              raise SystemExit('Expected one continuous ground collider to convert to a raycast-only sensor.')
-          physics = physics.replace(ground_line, sensor_ground_line, 1)
+              raise SystemExit('Expected one continuous ground collider for collision filtering.')
+          physics = physics.replace(ground_line, filtered_ground_line, 1)
+          old_chassis_groups = '        .setRestitution(0.045),'
+          new_chassis_groups = '        .setRestitution(0.045)\\n        .setCollisionGroups(0x0001FFFD),'
+          if physics.count(old_chassis_groups) != 1:
+              raise SystemExit('Expected one player chassis collider material chain.')
+          physics = physics.replace(old_chassis_groups, new_chassis_groups, 1)
           if 'roadHalfWidth, 0.09, 9.35' in physics or 'const floor = this.world.createRigidBody' in physics:
               raise SystemExit('Segmented track floor collider remains active.')
           # Preserve elapsed simulation time when expensive rendering drops frames.
