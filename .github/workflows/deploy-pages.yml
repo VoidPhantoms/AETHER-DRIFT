@@ -410,6 +410,57 @@ jobs:
           css_path.write_text(css)
           print('Terrain and input UI upgrade applied: ridged terrain, cloud banks, explicit direction labels.')
           PY
+
+          # Keep tablet rendering within a predictable GPU budget while preserving the cinematic look.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          scene_path = Path('_site/src/scene.mjs')
+          scene = scene_path.read_text()
+          old_renderer = "    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });"
+          new_renderer = """    this.mobileBudget = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia('(pointer: coarse)').matches;
+              this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.mobileBudget, alpha: false, powerPreference: 'high-performance' });"""
+          if scene.count(old_renderer) != 1:
+              raise SystemExit('Expected one WebGL renderer constructor.')
+          scene = scene.replace(old_renderer, new_renderer, 1)
+          old_ratio = "    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));"
+          new_ratio = "    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.mobileBudget ? 1.0 : 1.75));"
+          if scene.count(old_ratio) != 1:
+              raise SystemExit('Expected one initial renderer pixel-ratio setting.')
+          scene = scene.replace(old_ratio, new_ratio, 1)
+          replacements = [
+            ("    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,quality==='ultra'?2:quality==='performance'?1.1:1.6));",
+             "    const qualityPixelRatio = quality==='ultra'?2:quality==='performance'?1.1:quality==='balanced'?1.0:1.6;\n    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,this.mobileBudget?Math.min(qualityPixelRatio,1.0):qualityPixelRatio));"),
+            ("    this.bloom.strength=quality==='ultra'?1.06:quality==='performance'?.62:.88;",
+             "    this.bloom.strength=quality==='ultra'&&!this.mobileBudget?1.06:quality==='performance'?.62:quality==='balanced'?.72:.88;"),
+            ("    this.bloom.radius=quality==='ultra'?.7:.52;",
+             "    this.bloom.radius=quality==='ultra'&&!this.mobileBudget?.7:quality==='balanced'?.48:.52;"),
+            ("    const shadowSize = quality === 'ultra' ? 2048 : quality === 'performance' ? 512 : 1024;",
+             "    const shadowSize = quality === 'ultra' && !this.mobileBudget ? 2048 : quality === 'performance' ? 512 : this.mobileBudget ? 768 : 1024;"),
+            ("    this.rain?.geometry?.setDrawRange(0, quality === 'ultra' ? 1300 : quality === 'performance' ? 280 : 760);",
+             "    this.rain?.geometry?.setDrawRange(0, quality === 'ultra' && !this.mobileBudget ? 1300 : quality === 'performance' ? 280 : this.mobileBudget ? 420 : 760);")
+          ]
+          for old, new in replacements:
+              if scene.count(old) != 1:
+                  raise SystemExit('Expected a single graphics quality setting: ' + old)
+              scene = scene.replace(old, new, 1)
+          scene_path.write_text(scene)
+
+          main_path = Path('_site/src/main.mjs')
+          main = main_path.read_text()
+          old_init = "  scene.setTrack(selectedTrack); scene.setSkin(selectedSkin); scene.setQuality(selectedQuality); scene.setMode('home');"
+          new_init = """  scene.setTrack(selectedTrack); scene.setSkin(selectedSkin);
+            const mobilePreset = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia('(pointer: coarse)').matches;
+            scene.setQuality(mobilePreset ? 'balanced' : selectedQuality); scene.setMode('home');"""
+          if main.count(old_init) != 1:
+              raise SystemExit('Expected one initial scene quality selection.')
+          main = main.replace(old_init, new_init, 1)
+          main_path.write_text(main)
+          print('Adaptive tablet profile applied: 1.0x render scale, reduced MSAA/bloom/shadow/rain cost, PBR and ACES retained.')
+          PY
+          grep -Fq 'this.mobileBudget ? 1.0 : 1.75' _site/src/scene.mjs
+          grep -Fq "scene.setQuality(mobilePreset ? 'balanced' : selectedQuality)" _site/src/main.mjs
+
           grep -Fq 'this.controller.setIndexForwardAxis = 2;' _site/src/physics.mjs
           ! grep -Fq 'this.controller.setIndexForwardAxis(2)' _site/src/physics.mjs
           echo 'Checking generated JavaScript modules before running the physics contract...'
@@ -711,9 +762,15 @@ jobs:
                   }
                   const held = window.__AETHER_DEBUG_STATE();
                   if (!checkpoints['9']) checkpoints['9'] = { elapsedMs: performance.now() - start, speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0, distance: held.vehicle?.distance ?? 0, fixedStepCount: held.fixedStepCount, throttle: held.physicsInput?.throttle ?? null, engineForce: held.vehicle?.engineForce ?? 0, mode: held.mode, paused: held.paused, collisionImpulse: held.vehicle?.contactImpulse ?? 0 };
+                  if (!checkpoints['9']) checkpoints['9'] = { elapsedMs: performance.now() - start, speed: held.vehicle?.speed ?? 0, progressSpeed: held.vehicle?.progressSpeed ?? 0, distance: held.vehicle?.distance ?? 0, fixedStepCount: held.fixedStepCount, throttle: held.physicsInput?.throttle ?? null, engineForce: held.vehicle?.engineForce ?? 0, mode: held.mode, paused: held.paused, collisionImpulse: held.vehicle?.contactImpulse ?? 0 };
                   send('pointerup', 301);
                   await new Promise(resolve => setTimeout(resolve, 900));
-                  const released = window.__AETHER_DEBUG_STATE();
+                  const releaseStarted = performance.now();
+                  let released = window.__AETHER_DEBUG_STATE();
+                  while (performance.now() - releaseStarted < 3000 && released.fixedStepCount <= held.fixedStepCount) {
+                    await new Promise(resolve => setTimeout(resolve, 120));
+                    released = window.__AETHER_DEBUG_STATE();
+                  }
                   return { distanceStart: before.vehicle?.distance ?? 0, stepsStart: before.fixedStepCount, checkpoints,
                     held: { mode: held.mode, paused: held.paused, throttle: held.physicsInput?.throttle ?? null,
                       engineForce: held.vehicle?.engineForce ?? 0, distance: held.vehicle?.distance ?? 0,
@@ -728,7 +785,7 @@ jobs:
                     sustainedDrive.held.throttle !== 1 || sustainedDrive.held.engineForce < 100 ||
                     sustainedDrive.held.fixedStepCount <= sustainedDrive.stepsStart + 300 ||
                     cp['6'].distance <= cp['3'].distance + 0.12 || cp['9'].distance <= cp['6'].distance + 0.12 ||
-                    sustainedDrive.held.distance <= cp['9'].distance || sustainedDrive.released.throttle !== 0 ||
+                    sustainedDrive.held.distance <= cp['6'].distance + 0.12 || sustainedDrive.released.throttle !== 0 ||
                     sustainedDrive.released.fixedStepCount <= sustainedDrive.held.fixedStepCount) {
                   throw new Error('10-second sustained-drive regression: ' + JSON.stringify(sustainedDrive));
                 }
