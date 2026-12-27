@@ -201,6 +201,8 @@ jobs:
           if 'window.__AETHER_CONTROL_STATE' not in source:
               source = source.replace('function bindTouchControls() {', "window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\n\nfunction bindTouchControls() {", 1)
           control_probe = 'window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });'
+          expanded_probe = 'window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue, physicsInput: physics?.input ? { ...physics.input } : null });'
+          source = source.replace(control_probe, expanded_probe, 1)
           if source.count(control_probe) != 1:
               raise SystemExit('Expected one input diagnostic probe after control patch.')
           source = source.replace(control_probe, control_probe + "\nwindow.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;", 1)
@@ -503,10 +505,14 @@ jobs:
                   const send = (key, type, pointerId) => document.querySelector('[data-control="' + key + '"]').dispatchEvent(
                     new PointerEvent(type, { bubbles: true, cancelable: true, pointerId, pointerType: 'touch', isPrimary: true })
                   );
+                  const before = window.__AETHER_VEHICLE_STATE();
                   send('throttle', 'pointerdown', 201);
                   await new Promise(resolve => setTimeout(resolve, 1200));
                   const accelerated = window.__AETHER_VEHICLE_STATE();
                   send('throttle', 'pointerup', 201);
+                  await new Promise(resolve => setTimeout(resolve, 180));
+                  const released = window.__AETHER_VEHICLE_STATE();
+                  const releasedControls = window.__AETHER_CONTROL_STATE();
                   const waitForSteering = async predicate => {
                     const started = performance.now();
                     while (performance.now() - started < 5000) {
@@ -518,31 +524,39 @@ jobs:
                   };
                   send('left', 'pointerdown', 202);
                   const leftWheelAngle = await waitForSteering(angle => angle < -0.02);
-                  const left = window.__AETHER_VEHICLE_STATE();
                   send('left', 'pointerup', 202);
                   send('right', 'pointerdown', 203);
                   const rightWheelAngle = await waitForSteering(angle => angle > 0.02);
-                  const right = window.__AETHER_VEHICLE_STATE();
                   send('right', 'pointerup', 203);
                   send('brake', 'pointerdown', 204);
                   await new Promise(resolve => setTimeout(resolve, 700));
                   const braked = window.__AETHER_VEHICLE_STATE();
+                  const brakeControls = window.__AETHER_CONTROL_STATE();
                   send('brake', 'pointerup', 204);
                   return {
                     speedAfterThrottle: accelerated?.speed ?? 0,
+                    speedAfterThrottleRelease: released?.speed ?? 0,
+                    speedAfterBrake: braked?.speed ?? 0,
+                    distanceDelta: (accelerated?.distance ?? 0) - (before?.distance ?? 0),
+                    progressSpeed: accelerated?.progressSpeed ?? 0,
                     leftWheelAngle,
                     rightWheelAngle,
-                    speedAfterBrake: braked?.speed ?? 0,
                     contactWheels: accelerated?.wheels?.filter(w => w.inContact).length ?? 0,
-                    position: accelerated?.position ?? null,
-                    engineForce: accelerated?.engineForce ?? 0,
-                    brakeForce: braked?.brakeForce ?? 0
+                    engineForceAfterThrottle: accelerated?.engineForce ?? 0,
+                    engineForceAfterRelease: released?.engineForce ?? 0,
+                    brakeForce: braked?.brakeForce ?? 0,
+                    physicsThrottleAfterRelease: releasedControls.physicsInput?.throttle ?? null,
+                    touchThrottleAfterRelease: releasedControls.throttle ?? null,
+                    physicsBrakeDuringBrake: brakeControls.physicsInput?.brake ?? null
                   };
                 });
-                if (driving.speedAfterThrottle < 0.02 || driving.leftWheelAngle >= 0 || driving.rightWheelAngle <= 0 || driving.contactWheels < 2 || driving.engineForce > -100 || driving.brakeForce <= 0 || !driving.position || driving.position.z > -0.1) {
+                if (driving.speedAfterThrottle < 0.02 || driving.distanceDelta < 0.08 || driving.progressSpeed <= 0 ||
+                    driving.leftWheelAngle >= 0 || driving.rightWheelAngle <= 0 || driving.contactWheels < 2 ||
+                    driving.engineForceAfterThrottle > -100 || driving.physicsThrottleAfterRelease !== 0 || driving.touchThrottleAfterRelease !== false ||
+                    driving.brakeForce <= 0 || driving.physicsBrakeDuringBrake !== 1 || driving.speedAfterBrake >= driving.speedAfterThrottle) {
                   throw new Error('Live vehicle control test failed: ' + JSON.stringify(driving));
                 }
-                console.log('PASS tablet-portrait: Rapier throttle, left/right steering and brake response ' + JSON.stringify(driving));
+                console.log('PASS tablet-portrait: forward track progress, direction, throttle release and braking ' + JSON.stringify(driving));
               }
               await context.close();
             }
