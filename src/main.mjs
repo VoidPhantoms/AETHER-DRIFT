@@ -299,7 +299,7 @@ function tickRace(dt) {
   const player = physics.step(dt);
   const playerSpeed = Math.abs(player.speed);
   const forwardSpeed = Math.max(0, Number.isFinite(player.forwardSpeed) ? player.forwardSpeed : playerSpeed);
-  if (boostHeld && !player.reverse && boostReserve > 0) {
+  if (boostHeld && boostReserve > 0) {
     boostReserve = Math.max(0, boostReserve - dt * 34);
     boostCooldown -= dt;
     if (boostCooldown <= 0) { physics.triggerBoost(); audio.boost(); boostCooldown = 0.92; }

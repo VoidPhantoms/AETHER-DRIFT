@@ -12,11 +12,12 @@ export class VehiclePhysics {
     this.boostPulse = 0;
     this.preset = PRESETS.pro;
     this.distance = 0;
-    this.lastProgressSpeed = 0;
-    this.damage = 0;
-    this.lastSpeed = 0;
-    // Longitudinal race speed is a scalar track variable, not collision-driven rigid-body velocity.
     this.speedMps = 0;
+    this.laneOffset = 0;
+    this.lateralSpeed = 0;
+    this.lastProgressSpeed = 0;
+    this.lastSpeed = 0;
+    this.damage = 0;
     this.steerFiltered = 0;
     this.lastEngineForce = 0;
     this.lastBrakeForce = 0;
@@ -27,8 +28,7 @@ export class VehiclePhysics {
     this.trackCenterAt = null;
     this.trackYawAt = null;
     this.roadHalfWidth = 13.5;
-    this.maxLaneOffset = 11.1;
-    this.laneOffset = 0;
+    this.maxLaneOffset = 10.9;
   }
 
   async init(track, trackCenter, trackYaw, roadHalfWidth = 13.5) {
@@ -36,37 +36,50 @@ export class VehiclePhysics {
     this.trackCenterAt = (z) => trackCenter(z, track);
     this.trackYawAt = (z) => trackYaw(z, track);
     this.roadHalfWidth = roadHalfWidth;
-    this.maxLaneOffset = Math.max(0, roadHalfWidth - 2.4);
-    this.laneOffset = 0;
+    this.maxLaneOffset = Math.max(1, roadHalfWidth - 2.6);
+
     this.world = new R.World({ x: 0, y: -9.81, z: 0 });
     this.world.integrationParameters.dt = FIXED_DT;
     this.world.integrationParameters.numSolverIterations = 10;
     this.world.integrationParameters.numInternalPgsIterations = 2;
 
-    // A continuous static ground plane supports the vehicle controller's suspension rays.
+    // Collision geometry follows the same curve as the rendered circuit.
     const ground = this.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(0, -0.32, -1080));
-    this.world.createCollider(R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03), ground);
-
-    // Curved road collision strips and rigid edge barriers; visuals use a matching spline.
+    this.world.createCollider(
+      R.ColliderDesc.cuboid(22, 0.32, 1160).setFriction(1.35).setRestitution(0.03),
+      ground
+    );
     for (let z = 24; z >= -2240; z -= 18) {
       const cx = trackCenter(z, track);
       const yaw = trackYaw(z, track);
-      const rot = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
-      const floor = this.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(cx, -0.025, z).setRotation(rot));
-      this.world.createCollider(R.ColliderDesc.cuboid(roadHalfWidth, 0.09, 9.35).setFriction(1.6).setRestitution(0.02), floor);
+      const rotation = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+      const floor = this.world.createRigidBody(
+        R.RigidBodyDesc.fixed().setTranslation(cx, -0.025, z).setRotation(rotation)
+      );
+      this.world.createCollider(
+        R.ColliderDesc.cuboid(roadHalfWidth, 0.09, 9.35).setFriction(1.6).setRestitution(0.02),
+        floor
+      );
       for (const side of [-1, 1]) {
         const edgeOffset = side * (roadHalfWidth + 0.5);
-        const edge = this.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(cx + edgeOffset * Math.cos(yaw), 0.52, z - edgeOffset * Math.sin(yaw)).setRotation(rot));
-        this.world.createCollider(R.ColliderDesc.cuboid(0.22, 0.54, 9.5).setFriction(0.85).setRestitution(0.18), edge);
+        const edge = this.world.createRigidBody(
+          R.RigidBodyDesc.fixed()
+            .setTranslation(cx + edgeOffset * Math.cos(yaw), 0.52, z - edgeOffset * Math.sin(yaw))
+            .setRotation(rotation)
+        );
+        this.world.createCollider(
+          R.ColliderDesc.cuboid(0.22, 0.54, 9.5).setFriction(0.85).setRestitution(0.12),
+          edge
+        );
       }
     }
 
     this.body = this.world.createRigidBody(
       R.RigidBodyDesc.dynamic()
-        .setTranslation(trackCenter(0, track), 0.90, 0).setRotation({ x: 0, y: Math.sin(trackYaw(0, track) / 2), z: 0, w: Math.cos(trackYaw(0, track) / 2) })
-        .setLinearDamping(0.035)
-        .setAngularDamping(0.85)
-        // Arcade-racing chassis: keep yaw free, but prevent pitch/roll launch and rollover.
+        .setTranslation(trackCenter(0, track), 0.90, 0)
+        .setRotation({ x: 0, y: Math.sin(trackYaw(0, track) / 2), z: 0, w: Math.cos(trackYaw(0, track) / 2) })
+        .setLinearDamping(0.06)
+        .setAngularDamping(0.9)
         .enabledRotations(false, true, false)
         .setCanSleep(false)
         .setCcdEnabled(true)
@@ -75,12 +88,11 @@ export class VehiclePhysics {
       R.ColliderDesc.cuboid(1.03, 0.62, 2.12)
         .setDensity(130)
         .setFriction(0.82)
-        .setRestitution(0.045),
+        .setRestitution(0.025),
       this.body
     );
 
     this.controller = this.world.createVehicleController(this.body);
-    // AETHER GT-RS is authored facing local -Z; positive Rapier engine force propels it down-track.
     this.controller.setIndexForwardAxis = 2;
     const wheelPositions = [
       { x: -1.02, y: -0.05, z: -1.48 },
@@ -100,6 +112,7 @@ export class VehiclePhysics {
       this.controller.setWheelMaxSuspensionTravel(i, 0.28);
       this.controller.setWheelMaxSuspensionForce(i, 16000);
     }
+    this.syncBodyToTrack();
     return this;
   }
 
@@ -107,7 +120,9 @@ export class VehiclePhysics {
     this.preset = PRESETS[key] || PRESETS.pro;
     this.speedMps = clamp(this.speedMps, 0, this.preset.maxSpeed);
   }
-  setInput(next) {
+
+  setInput(next = {}) {
+    // Inputs are track-relative; unknown fields such as "reverse" are ignored.
     this.input = {
       throttle: clamp(Number(next.throttle) || 0, 0, 1),
       brake: clamp(Number(next.brake) || 0, 0, 1),
@@ -115,105 +130,112 @@ export class VehiclePhysics {
       drift: next.drift ? 1 : 0
     };
   }
-  triggerBoost() { this.boostPulse = Math.min(1.2, this.boostPulse + 0.78); }
 
-  // The forward axis is the race spline. Physics impulses cannot produce reverse progress.
+  triggerBoost() {
+    this.boostPulse = Math.min(1.2, this.boostPulse + 0.78);
+  }
+
+  trackFrame(distance = this.distance) {
+    const z = -distance;
+    const yaw = this.trackYawAt ? this.trackYawAt(z) : 0;
+    const center = this.trackCenterAt ? this.trackCenterAt(z) : 0;
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    return {
+      z, yaw, center,
+      forwardX: -sin, forwardZ: -cos,
+      sideX: cos, sideZ: -sin
+    };
+  }
+
   forwardSpeed() {
-    return this.speedMps;
+    return Number.isFinite(this.speedMps) ? clamp(this.speedMps, 0, this.preset.maxSpeed) : 0;
+  }
+
+  syncBodyToTrack() {
+    if (!this.body) return;
+    const frame = this.trackFrame();
+    this.laneOffset = clamp(this.laneOffset, -this.maxLaneOffset, this.maxLaneOffset);
+    const position = {
+      x: frame.center + this.laneOffset * frame.sideX,
+      y: 0.90,
+      z: frame.z + this.laneOffset * frame.sideZ
+    };
+    const velocity = {
+      x: frame.forwardX * this.speedMps + frame.sideX * this.lateralSpeed,
+      y: 0,
+      z: frame.forwardZ * this.speedMps + frame.sideZ * this.lateralSpeed
+    };
+    this.body.setTranslation(position, true);
+    this.body.setRotation({
+      x: 0, y: Math.sin(frame.yaw / 2), z: 0, w: Math.cos(frame.yaw / 2)
+    }, true);
+    this.body.setLinvel(velocity, true);
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
   }
 
   addRival(laneX, z, speedMps) {
     const R = this.R;
-    const body = this.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(laneX, 0.90, z).setCanSleep(false));
-    this.world.createCollider(R.ColliderDesc.cuboid(1.03, 0.62, 2.12).setDensity(30).setFriction(0.65).setRestitution(0.08), body);
+    const body = this.world.createRigidBody(
+      R.RigidBodyDesc.kinematicPositionBased().setTranslation(laneX, 0.90, z).setCanSleep(false)
+    );
+    this.world.createCollider(
+      R.ColliderDesc.cuboid(1.03, 0.62, 2.12).setDensity(30).setFriction(0.65).setRestitution(0.06),
+      body
+    );
     const rival = { body, laneX, z, speed: speedMps, damage: 0 };
     this.rivals.push(rival);
     return rival;
   }
 
   updateRival(rival, x, z, yaw) {
-    const y = 0.90;
-    const rot = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
-    rival.body.setNextKinematicTranslation({ x, y, z });
-    rival.body.setNextKinematicRotation(rot);
+    rival.body.setNextKinematicTranslation({ x, y: 0.90, z });
+    rival.body.setNextKinematicRotation({
+      x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2)
+    });
     rival.z = z;
   }
 
-
-  // Keep collision impulses inside a safe racing envelope. Rapier still owns the
-  // suspension, steering and yaw; this prevents numerical launches and rollovers.
   enforceSafetyEnvelope() {
     if (!this.body) return;
     const position = this.body.translation();
     const rotation = this.body.rotation();
-    const poseValues = [position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w];
-    const validPose = poseValues.every(Number.isFinite);
-    const safeZ = clamp(-this.distance, -2240, 24);
-    const roadYaw = this.trackYawAt ? this.trackYawAt(safeZ) : 0;
-    const roadForwardX = -Math.sin(roadYaw);
-    const roadForwardZ = -Math.cos(roadYaw);
+    const velocity = this.body.linvel();
+    const values = [
+      position.x, position.y, position.z,
+      rotation.x, rotation.y, rotation.z, rotation.w
+    ];
+    const velocityValid = [velocity.x, velocity.y, velocity.z].every(Number.isFinite);
+    const rotationNorm = Math.hypot(rotation.x, rotation.y, rotation.z, rotation.w);
+    const upY = 1 - 2 * (rotation.x * rotation.x + rotation.z * rotation.z);
+    const frame = this.trackFrame();
     const forwardX = -2 * (rotation.x * rotation.z + rotation.w * rotation.y);
     const forwardZ = -1 + 2 * (rotation.x * rotation.x + rotation.y * rotation.y);
-    const upY = 1 - 2 * (rotation.x * rotation.x + rotation.z * rotation.z);
-    const headingAlignment = forwardX * roadForwardX + forwardZ * roadForwardZ;
-    const needsRecovery = !validPose || position.y < 0.2 || position.y > 3.2 || upY < 0.55 || headingAlignment < -0.05;
+    const headingAlignment = forwardX * frame.forwardX + forwardZ * frame.forwardZ;
+    const invalidPose = !values.every(Number.isFinite) || rotationNorm < 0.5 ||
+      position.y < 0.2 || position.y > 3.0 || upY < 0.55 || headingAlignment < 0.25;
 
-    if (needsRecovery) {
-      const recoveredYaw = this.trackYawAt ? this.trackYawAt(safeZ) : 0;
-      this.body.setTranslation({
-        x: this.trackCenterAt ? this.trackCenterAt(safeZ) : Number.isFinite(position.x) ? position.x : 0,
-        y: 0.96,
-        z: safeZ
-      }, true);
-      this.body.setRotation({ x: 0, y: Math.sin(recoveredYaw / 2), z: 0, w: Math.cos(recoveredYaw / 2) }, true);
-      this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-      this.lastProgressSpeed = this.speedMps;
+    if (invalidPose || !velocityValid) {
+      this.speedMps = 0;
       this.laneOffset = 0;
+      this.lateralSpeed = 0;
       this.stabilityRecoveries += 1;
+      this.syncBodyToTrack();
       return;
     }
 
-    const velocity = this.body.linvel();
-    if (![velocity.x, velocity.y, velocity.z].every(Number.isFinite)) {
-      this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-      this.lastProgressSpeed = this.speedMps;
-      this.stabilityRecoveries += 1;
-      return;
-    }
-
-    // Discard the backward component along the chassis heading before the next
-    // solver step, then cap lateral crash energy as well. forwardX/forwardZ were
-    // calculated above for the road-heading check.
-    const forwardY = -2 * (rotation.y * rotation.z - rotation.w * rotation.x);
-    const backwardComponent = Math.min(0, velocity.x * forwardX + velocity.y * forwardY + velocity.z * forwardZ);
-    const noReverseVelocity = {
-      x: velocity.x - forwardX * backwardComponent,
-      y: velocity.y - forwardY * backwardComponent,
-      z: velocity.z - forwardZ * backwardComponent
-    };
-    const planarSpeed = Math.hypot(noReverseVelocity.x, noReverseVelocity.z);
-    const planarLimit = this.preset.maxSpeed + 2.5;
-    const planarScale = planarSpeed > planarLimit ? planarLimit / planarSpeed : 1;
-    const safeVelocity = {
-      x: noReverseVelocity.x * planarScale,
-      y: clamp(noReverseVelocity.y, -7, 7),
-      z: noReverseVelocity.z * planarScale
-    };
-    if (Math.abs(safeVelocity.x - velocity.x) > 1e-4 ||
-        Math.abs(safeVelocity.y - velocity.y) > 1e-4 ||
-        Math.abs(safeVelocity.z - velocity.z) > 1e-4) {
-      this.body.setLinvel(safeVelocity, true);
-    }
-
-    const angular = this.body.angvel();
-    if (![angular.x, angular.y, angular.z].every(Number.isFinite)) {
-      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    } else {
-      // Only yaw is permitted; clamp it so a hard contact cannot spin the chassis.
-      this.body.setAngvel({ x: 0, y: clamp(angular.y, -2.4, 2.4), z: 0 }, true);
-    }
+    // Preserve collision-induced lateral displacement, but keep it inside the rails.
+    const dx = position.x - frame.center;
+    const dz = position.z - frame.z;
+    this.laneOffset = clamp(
+      dx * frame.sideX + dz * frame.sideZ,
+      -this.maxLaneOffset,
+      this.maxLaneOffset
+    );
+    const lateralVelocity = velocity.x * frame.sideX + velocity.z * frame.sideZ;
+    this.lateralSpeed = clamp(lateralVelocity, -8, 8);
+    // Forward speed is an independent arcade state, never copied from solver velocity.
+    this.syncBodyToTrack();
   }
 
   step(dt) {
@@ -222,97 +244,73 @@ export class VehiclePhysics {
     this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * 15);
 
     while (this.accumulator >= FIXED_DT) {
-      const recoveriesBeforeStep = this.stabilityRecoveries;
-      this.enforceSafetyEnvelope();
-
-      // Arcade longitudinal model: throttle accelerates along the spline, brake
-      // decelerates to zero, and releasing throttle coasts. There is deliberately
-      // no reverse gear and no rigid-body collision can change race direction.
-      const braking = this.input.brake > 0;
-      const throttle = braking ? 0 : this.input.throttle;
-      const boostActive = this.boostPulse > 0 && throttle > 0;
-      const speed = this.speedMps;
-      const capBlend = clamp((this.preset.maxSpeed - speed) / 10, 0, 1);
-      let engine = braking ? 0 : throttle * Math.abs(this.preset.engine) * capBlend;
-      if (boostActive && engine > 0) engine *= 1.38;
-      const acceleration = this.preset.engine / 700;
-      if (braking) {
-        const brakeDeceleration = this.preset.brake / 95;
-        this.speedMps = Math.max(0, this.speedMps - brakeDeceleration * this.input.brake * FIXED_DT);
-      } else if (throttle > 0) {
-        this.speedMps = Math.min(
-          this.preset.maxSpeed,
-          this.speedMps + acceleration * throttle * Math.max(capBlend, 0.25) * (boostActive ? 1.38 : 1) * FIXED_DT
-        );
-      } else {
-        const coastDeceleration = 1.6 + this.speedMps * 0.018;
-        this.speedMps = Math.max(0, this.speedMps - coastDeceleration * FIXED_DT);
-      }
-      const safeForwardSpeed = clamp(this.speedMps, 0, this.preset.maxSpeed);
-      this.speedMps = safeForwardSpeed;
+      this.syncBodyToTrack();
+      const speedBeforeStep = this.speedMps;
 
       this.steerFiltered += (this.input.steer - this.steerFiltered) * (1 - Math.exp(-14 * FIXED_DT));
-      const steerAngle = this.steerFiltered * this.preset.steering * clamp(32 / (safeForwardSpeed + 18), 0.38, 1.1);
-      const brakeForce = this.input.brake * this.preset.brake;
-      this.lastEngineForce = engine;
-      this.lastBrakeForce = brakeForce;
-      this.lastSteerAngle = steerAngle;
-      const rearSlip = this.input.drift ? this.preset.driftGrip : this.preset.grip;
+      const steeringFactor = clamp(speedBeforeStep / 9, 0, 1);
+      const lateralTarget = this.steerFiltered * (this.input.drift ? 7.4 : 5.6) * steeringFactor;
+      this.lateralSpeed += (lateralTarget - this.lateralSpeed) * (1 - Math.exp(-11 * FIXED_DT));
 
-      for (let i = 0; i < 4; i += 1) {
-        this.controller.setWheelEngineForce(i, engine * (i >= 2 ? 1 : 0.28));
-        this.controller.setWheelBrake(i, brakeForce);
-        this.controller.setWheelFrictionSlip(i, i >= 2 ? rearSlip : this.preset.grip + 0.35);
-        this.controller.setWheelSideFrictionStiffness(i, i >= 2 && this.input.drift ? 0.72 : 1.15);
-        if (i < 2) this.controller.setWheelSteering(i, steerAngle);
+      this.lastSteerAngle = this.steerFiltered * this.preset.steering;
+      for (let i = 0; i < this.controller.numWheels(); i += 1) {
+        this.controller.setWheelEngineForce(i, 0);
+        this.controller.setWheelBrake(i, 0);
+        this.controller.setWheelFrictionSlip(
+          i, i >= 2 && this.input.drift ? this.preset.driftGrip : this.preset.grip
+        );
+        this.controller.setWheelSideFrictionStiffness(
+          i, i >= 2 && this.input.drift ? 0.82 : 1.15
+        );
+        if (i < 2) this.controller.setWheelSteering(i, this.lastSteerAngle);
       }
-      this.controller.updateVehicle(this.world.integrationParameters.dt, this.R.QueryFilterFlags.EXCLUDE_DYNAMIC);
 
+      this.controller.updateVehicle(FIXED_DT, this.R.QueryFilterFlags.EXCLUDE_DYNAMIC);
       const before = this.body.linvel();
       this.world.step();
       this.fixedStepCount += 1;
-      this.enforceSafetyEnvelope();
       const after = this.body.linvel();
+      const impact = Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z);
 
-      // Collision response still feeds damage/impact feedback, but never race speed.
-      const impulse = Math.abs(after.x - before.x) + Math.abs(after.y - before.y) + Math.abs(after.z - before.z);
-      if (this.stabilityRecoveries === recoveriesBeforeStep && impulse > 1.45 && safeForwardSpeed > 7) {
-        this.contactImpulse = Math.max(this.contactImpulse, impulse);
-        this.damage = clamp(this.damage + Math.min(7, impulse * 0.55), 0, 100);
+      if (Number.isFinite(impact) && impact > 2.2 && speedBeforeStep > 7) {
+        this.contactImpulse = Math.max(this.contactImpulse, impact);
+        this.damage = clamp(this.damage + Math.min(7, impact * 0.48), 0, 100);
+        this.speedMps = Math.max(0, this.speedMps - Math.min(3.2, impact * 0.025));
       }
 
-      this.laneOffset = clamp(
-        this.laneOffset - this.steerFiltered * 6.4 * FIXED_DT,
-        -this.maxLaneOffset,
-        this.maxLaneOffset
-      );
-      this.lastProgressSpeed = safeForwardSpeed;
-      this.distance += safeForwardSpeed * FIXED_DT;
+      this.enforceSafetyEnvelope();
 
-      const trackZ = clamp(-this.distance, -2240, 24);
-      const roadYaw = this.trackYawAt ? this.trackYawAt(trackZ) : 0;
-      const centerX = this.trackCenterAt ? this.trackCenterAt(trackZ) : 0;
-      const rightX = Math.cos(roadYaw);
-      const rightZ = -Math.sin(roadYaw);
-      const driveYaw = roadYaw + this.steerFiltered * 0.075;
-      const lanePosition = {
-        x: centerX + this.laneOffset * rightX,
-        y: 0.90,
-        z: trackZ + this.laneOffset * rightZ
-      };
-      const driveRotation = { x: 0, y: Math.sin(driveYaw / 2), z: 0, w: Math.cos(driveYaw / 2) };
-      this.body.setTranslation(lanePosition, true);
-      this.body.setRotation(driveRotation, true);
-      this.body.setLinvel({
-        x: -Math.sin(driveYaw) * safeForwardSpeed,
-        y: 0,
-        z: -Math.cos(driveYaw) * safeForwardSpeed
-      }, true);
-      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      const speed = this.speedMps;
+      const speedBlend = clamp((this.preset.maxSpeed - speed) / 12, 0, 1);
+      const braking = this.input.brake > 0;
+      const throttleAcceleration = 8.4 * (this.preset.engine / PRESETS.pro.engine) *
+        this.input.throttle * speedBlend;
+      const boostAcceleration = this.boostPulse > 0 && this.input.throttle > 0 ? 3.6 : 0;
+      const rollingDrag = 0.28 + speed * 0.0025;
 
+      this.lastEngineForce = braking ? 0 : this.input.throttle * this.preset.engine * speedBlend;
+      this.lastBrakeForce = this.input.brake * this.preset.brake;
+      if (braking) {
+        this.speedMps = Math.max(0, speed - 17.5 * this.input.brake * FIXED_DT);
+      } else {
+        this.speedMps = clamp(
+          speed + (throttleAcceleration + boostAcceleration - rollingDrag) * FIXED_DT,
+          0,
+          this.preset.maxSpeed
+        );
+      }
+
+      const proposedLane = this.laneOffset - this.lateralSpeed * FIXED_DT;
+      this.laneOffset = clamp(proposedLane, -this.maxLaneOffset, this.maxLaneOffset);
+      if (this.laneOffset !== proposedLane) this.lateralSpeed = 0;
+
+      this.lastProgressSpeed = this.speedMps;
+      this.distance += this.speedMps * FIXED_DT;
       this.boostPulse = Math.max(0, this.boostPulse - FIXED_DT * 0.72);
+      this.syncBodyToTrack();
       this.accumulator -= FIXED_DT;
     }
+
     this.lastSpeed = this.speedMps;
     this.contactImpulse = Math.max(0, this.contactImpulse - frameDt * 4.5);
     return this.snapshot();
@@ -320,27 +318,25 @@ export class VehiclePhysics {
 
   snapshot() {
     if (!this.body || !this.controller) return {
-      position: { x: 0, y: 1, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 },
-      velocity: { x: 0, y: 0, z: 0 }, speed: 0, forwardSpeed: 0, damage: 0,
-      distance: 0, boost: this.boostPulse, laneOffset: 0, maxLaneOffset: this.maxLaneOffset
+      position: { x: 0, y: 1, z: 0 },
+      rotation: { x: 0, y: 0, z: 0, w: 1 },
+      velocity: { x: 0, y: 0, z: 0 },
+      speed: 0, forwardSpeed: 0, damage: 0, distance: 0,
+      boost: this.boostPulse, laneOffset: 0, maxLaneOffset: this.maxLaneOffset
     };
+
     const p = this.body.translation();
     const r = this.body.rotation();
     const v = this.body.linvel();
-    const trackZ = clamp(-this.distance, -2240, 24);
-    const roadYaw = this.trackYawAt ? this.trackYawAt(trackZ) : 0;
-    const centerX = this.trackCenterAt ? this.trackCenterAt(trackZ) : 0;
-    const rightX = Math.cos(roadYaw);
-    const rightZ = -Math.sin(roadYaw);
-    const targetX = centerX + this.laneOffset * rightX;
-    const targetZ = trackZ + this.laneOffset * rightZ;
-    const forwardSpeed = this.speedMps;
+    const frame = this.trackFrame();
+    const targetX = frame.center + this.laneOffset * frame.sideX;
+    const targetZ = frame.z + this.laneOffset * frame.sideZ;
     return {
       position: { x: p.x, y: p.y, z: p.z },
       rotation: { x: r.x, y: r.y, z: r.z, w: r.w },
       velocity: { x: v.x, y: v.y, z: v.z },
-      speed: forwardSpeed,
-      forwardSpeed,
+      speed: this.speedMps,
+      forwardSpeed: this.speedMps,
       damage: this.damage,
       distance: this.distance,
       progressSpeed: this.lastProgressSpeed,
@@ -352,7 +348,6 @@ export class VehiclePhysics {
       stabilityRecoveries: this.stabilityRecoveries,
       laneOffset: this.laneOffset,
       maxLaneOffset: this.maxLaneOffset,
-      trackProgressZ: trackZ,
       trackPathError: Math.hypot(p.x - targetX, p.z - targetZ),
       wheelCount: this.controller.numWheels(),
       wheels: Array.from({ length: this.controller.numWheels() }, (_, i) => ({
