@@ -156,13 +156,9 @@ jobs:
           from pathlib import Path
           main = Path('_site/src/main.mjs')
           source = main.read_text()
-          old = "  input.steer = clamp((Number(left) - Number(right)) + gyroSteer, -1, 1);"
-          new = """  // Rapier uses local +Z as forward, while this model drives along -Z in reverse.
-          // Reverse travel flips steering response, so left must produce a positive wheel angle.
-            input.steer = clamp((Number(right) - Number(left)) + gyroSteer, -1, 1);"""
-          if source.count(old) != 1:
-              raise SystemExit('Expected one steering input mapping to correct.')
-          source = source.replace(old, new, 1)
+          expected_steer = "  input.steer = clamp((Number(right) - Number(left)) + gyroSteer, -1, 1);"
+          if source.count(expected_steer) != 1:
+              raise SystemExit('Expected reverse-vehicle steering convention: right-minus-left.')
           old_keys = "  keys.add(key);\n}\nfunction onKeyUp(event) { keys.delete(event.key); }"
           new_keys = "  keys.add(key.toLowerCase());\n}\nfunction onKeyUp(event) { keys.delete(event.key.toLowerCase()); }"
           if source.count(old_keys) != 1:
