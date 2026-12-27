@@ -544,8 +544,16 @@ jobs:
                   );
                   const before = window.__AETHER_VEHICLE_STATE();
                   send('throttle', 'pointerdown', 201);
-                  await new Promise(resolve => setTimeout(resolve, 1200));
-                  const accelerated = window.__AETHER_VEHICLE_STATE();
+                  // SwiftShader CI can render slowly; hold acceleration until the fixed-step
+                  // controller has produced measurable forward track progress.
+                  const throttleStarted = performance.now();
+                  let accelerated = window.__AETHER_VEHICLE_STATE();
+                  while (performance.now() - throttleStarted < 15000) {
+                    accelerated = window.__AETHER_VEHICLE_STATE();
+                    if ((accelerated?.distance ?? 0) - (before?.distance ?? 0) >= 0.08 &&
+                        (accelerated?.progressSpeed ?? 0) > 0.05) break;
+                    await new Promise(resolve => setTimeout(resolve, 120));
+                  }
                   send('throttle', 'pointerup', 201);
                   await new Promise(resolve => setTimeout(resolve, 180));
                   const released = window.__AETHER_VEHICLE_STATE();
