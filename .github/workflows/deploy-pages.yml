@@ -250,12 +250,14 @@ jobs:
           physics = physics_path.read_text()
           # The continuous ground plane already spans the whole track. Remove overlapping
           # rotated floor slabs that create discontinuity seams under the wheel rays.
-          old_track_floor = "      const floor = this.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(cx, -0.025, z).setRotation(rot));\\n      this.world.createCollider(R.ColliderDesc.cuboid(roadHalfWidth, 0.09, 9.35).setFriction(1.6).setRestitution(0.02), floor);"
-          if physics.count(old_track_floor) != 1:
-              raise SystemExit('Expected exactly one segmented track-floor collider block.')
-          physics = physics.replace(old_track_floor, '      // Continuous ground collider supports all suspension rays; only edge rails are segmented.', 1)
-          if 'cuboid(roadHalfWidth, 0.09, 9.35)' in physics:
-              raise SystemExit('Segmented track floor collider remains active.')
+          physics_lines = physics.splitlines()
+          floor_lines = [i for i, line in enumerate(physics_lines) if 'const floor = this.world.createRigidBody' in line]
+          if len(floor_lines) != 1 or 'roadHalfWidth, 0.09, 9.35' not in physics_lines[floor_lines[0] + 1]:
+              raise SystemExit('Expected one adjacent floor-body and floor-collider pair.')
+          floor_at = floor_lines[0]
+          del physics_lines[floor_at:floor_at + 2]
+          physics_lines.insert(floor_at, '      // Continuous ground collider supports all suspension rays; only edge rails are segmented.')
+          physics = chr(10).join(physics_lines) + chr(10)
           # Preserve elapsed simulation time when expensive rendering drops frames.
           old_frame_dt = '    const frameDt = clamp(dt, 0, 0.05);'
           new_frame_dt = '    const frameDt = clamp(dt, 0, 1.0);'
