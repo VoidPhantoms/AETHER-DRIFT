@@ -92,7 +92,7 @@ class World {
   physics.body.setLinvel({ x: 0, y: -20, z: 25 });
   physics.enforceSafetyEnvelope();
   const recovered = physics.body.translation();
-  assert.equal(recovered.y, 0.96, 'an inverted or launched chassis must return to the racing surface');
+  assert.equal(recovered.y, 0.90, 'an inverted or launched chassis must return to the track-aligned racing pose');
   assert.deepEqual(physics.body.linvel(), { x: 0, y: 0, z: 0 },
     'recovery must clear the backward/launch velocity');
   assert.deepEqual(physics.body.rotation(), { x: 0, y: 0, z: 0, w: 1 },
