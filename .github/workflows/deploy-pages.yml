@@ -194,7 +194,7 @@ jobs:
               button.addEventListener('contextmenu', (event) => event.preventDefault());
             });
           }"""
-          source, touch_count = re.subn(r"function bindTouchControls\\(\\) \\{.*?\\n\\}", lambda _: new_touch, source, count=1, flags=re.S)
+          source, touch_count = re.subn(r"function bindTouchControls\(\) \{.*?\n\}", lambda _: new_touch, source, count=1, flags=re.S)
           if touch_count != 1:
               raise SystemExit('Expected one touch handler to harden.')
           if 'window.__AETHER_CONTROL_STATE' not in source:
