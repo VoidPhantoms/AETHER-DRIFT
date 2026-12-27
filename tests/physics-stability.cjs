@@ -108,7 +108,10 @@ class World {
   physics.body.setLinvel({ x: 0, y: 0, z: 1421 });
   physics.steerFiltered = 0;
   physics.enforceSafetyEnvelope();
-  assert(physics.forwardSpeed() >= -0.001, 'backward collision velocity must be removed');
+  const guardedVelocity = physics.body.linvel();
+  assert(Math.hypot(guardedVelocity.x, guardedVelocity.z) <= physics.preset.maxSpeed + 2.501,
+    'extreme backward impulses must be bounded before affecting the next frame');
+  assert(physics.forwardSpeed() >= 0, 'race progress speed must never become negative');
 
   physics.body.setLinvel({ x: 0, y: 0, z: -20 });
   physics.setInput({ throttle: 1, brake: 0, steer: 1, drift: false, reverse: true });
@@ -119,6 +122,16 @@ class World {
   assert(Math.abs(leftLane.laneOffset) <= leftLane.maxLaneOffset + 0.001, 'lane offset must stay inside the road boundary');
   assert(leftLane.trackPathError < 0.001, 'vehicle position must remain on the track spline');
   assert(leftLane.distance > initialDistance, 'race progress must remain forward-only');
+  assert(leftLane.speed > 15 && leftLane.progressSpeed > 15,
+    'held throttle must produce predictable forward acceleration independent of body velocity');
+
+  const forwardBeforeImpulse = physics.forwardSpeed();
+  physics.body.setLinvel({ x: 0, y: 0, z: 1421 });
+  physics.enforceSafetyEnvelope();
+  assert.equal(physics.forwardSpeed(), forwardBeforeImpulse,
+    'a 1421 m/s backward collision impulse must not change track speed');
+  assert(Math.hypot(physics.body.linvel().x, physics.body.linvel().z) <= physics.preset.maxSpeed + 2.501,
+    'runaway chassis velocity must be capped');
 
   physics.setInput({ throttle: 1, brake: 0, steer: -1, drift: false });
   for (let i = 0; i < 120; i += 1) physics.step(1 / 60);
@@ -126,8 +139,12 @@ class World {
   assert(rightLane.laneOffset > leftLane.laneOffset + 1, 'right steering must move the car in the other direction');
   assert(rightLane.trackPathError < 0.001, 'right lane movement must remain on the track spline');
 
+  const speedBeforeBrake = physics.forwardSpeed();
   physics.setInput({ throttle: 0, brake: 1, steer: 0, drift: false });
-  physics.step(1 / 60);
+  for (let i = 0; i < 12; i += 1) physics.step(1 / 60);
+  assert(physics.forwardSpeed() < speedBeforeBrake,
+    'service braking must reduce forward speed without creating reverse movement');
+  assert(physics.forwardSpeed() >= 0, 'braking must stop at zero instead of selecting reverse');
   assert.equal(physics.lastEngineForce, 0, 'braking must disable drive torque');
   assert(physics.lastBrakeForce > 0, 'service brake remains independent');
   assert(!Object.hasOwn(physics.input, 'reverse'), 'the input model must not expose reverse gear');
