@@ -254,6 +254,9 @@ export class VehiclePhysics {
     this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * 15);
 
     while (this.accumulator >= FIXED_DT) {
+      // Inspect previous-frame collision impulses before synchronizing the chassis
+      // to the independent track-speed state; otherwise a backward impulse is hidden.
+      this.enforceSafetyEnvelope();
       this.syncBodyToTrack();
       const speedBeforeStep = this.speedMps;
 
