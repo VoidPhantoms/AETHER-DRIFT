@@ -200,12 +200,19 @@ jobs:
               raise SystemExit('Expected one touch handler to harden.')
           if 'window.__AETHER_CONTROL_STATE' not in source:
               source = source.replace('function bindTouchControls() {', "window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\n\nfunction bindTouchControls() {", 1)
-          control_probe = 'window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });'
-          expanded_probe = 'window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue, physicsInput: physics?.input ? { ...physics.input } : null });'
-          source = source.replace(control_probe, expanded_probe, 1)
-          if source.count(control_probe) != 1:
-              raise SystemExit('Expected one input diagnostic probe after control patch.')
-          source = source.replace(control_probe, control_probe + "\nwindow.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;", 1)
+          input_probe = 'window.__AETHER_E2E_INPUT_STATE = () => ({ ...input, ...touchState, physicsInput: physics?.input ? { ...physics.input } : null });'
+          if source.count(input_probe) == 0:
+              bind_marker = 'function bindTouchControls() {'
+              if source.count(bind_marker) != 1:
+                  raise SystemExit('Cannot insert input-state diagnostic probe.')
+              source = source.replace(bind_marker, input_probe + chr(10) + bind_marker, 1)
+          if source.count(input_probe) != 1:
+              raise SystemExit('Input-state diagnostic probe must exist exactly once.')
+          if 'window.__AETHER_VEHICLE_STATE' not in source:
+              control_probe = 'window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });'
+              if source.count(control_probe) != 1:
+                  raise SystemExit('Cannot install vehicle telemetry helper.')
+              source = source.replace(control_probe, control_probe + chr(10) + 'window.__AETHER_VEHICLE_STATE = () => physics?.snapshot() || null;', 1)
           if "document.addEventListener('visibilitychange'" not in source:
               source = source.replace("  window.addEventListener('blur', () => { keys.clear(); resetInput(); });", "  window.addEventListener('blur', () => { keys.clear(); resetInput(); });\n  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetInput(); } });", 1)
           if 'window.__AETHER_CONTROL_STATE' not in source or 'pointerleave' in source:
@@ -512,7 +519,7 @@ jobs:
                   send('throttle', 'pointerup', 201);
                   await new Promise(resolve => setTimeout(resolve, 180));
                   const released = window.__AETHER_VEHICLE_STATE();
-                  const releasedControls = window.__AETHER_CONTROL_STATE();
+                  const releasedControls = window.__AETHER_E2E_INPUT_STATE();
                   const waitForSteering = async predicate => {
                     const started = performance.now();
                     while (performance.now() - started < 5000) {
@@ -531,7 +538,7 @@ jobs:
                   send('brake', 'pointerdown', 204);
                   await new Promise(resolve => setTimeout(resolve, 700));
                   const braked = window.__AETHER_VEHICLE_STATE();
-                  const brakeControls = window.__AETHER_CONTROL_STATE();
+                  const brakeControls = window.__AETHER_E2E_INPUT_STATE();
                   send('brake', 'pointerup', 204);
                   return {
                     speedAfterThrottle: accelerated?.speed ?? 0,
