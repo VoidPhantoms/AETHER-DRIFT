@@ -163,8 +163,8 @@ jobs:
           if source.count(old) != 1:
               raise SystemExit('Expected one steering input mapping to correct.')
           source = source.replace(old, new, 1)
-          old_keys = "  keys.add(key);\\n}\\nfunction onKeyUp(event) { keys.delete(event.key); }"
-          new_keys = "  keys.add(key.toLowerCase());\\n}\\nfunction onKeyUp(event) { keys.delete(event.key.toLowerCase()); }"
+          old_keys = "  keys.add(key);\n}\nfunction onKeyUp(event) { keys.delete(event.key); }"
+          new_keys = "  keys.add(key.toLowerCase());\n}\nfunction onKeyUp(event) { keys.delete(event.key.toLowerCase()); }"
           if source.count(old_keys) != 1:
               raise SystemExit('Expected one keyboard key-state mapping to normalize.')
           source = source.replace(old_keys, new_keys, 1)
@@ -206,9 +206,9 @@ jobs:
               raise SystemExit('Expected original touch control handler exactly once.')
           source = source.replace(old_touch, new_touch, 1)
           if 'window.__AETHER_CONTROL_STATE' not in source:
-              source = source.replace('function bindTouchControls() {', "window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\\n\\nfunction bindTouchControls() {", 1)
+              source = source.replace('function bindTouchControls() {', "window.__AETHER_CONTROL_STATE = () => ({ ...input, ...touchState, gyroEnabled, gyroValue });\n\nfunction bindTouchControls() {", 1)
           if "document.addEventListener('visibilitychange'" not in source:
-              source = source.replace("  window.addEventListener('blur', () => { keys.clear(); resetInput(); });", "  window.addEventListener('blur', () => { keys.clear(); resetInput(); });\\n  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetInput(); } });", 1)
+              source = source.replace("  window.addEventListener('blur', () => { keys.clear(); resetInput(); });", "  window.addEventListener('blur', () => { keys.clear(); resetInput(); });\n  document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetInput(); } });", 1)
           if 'window.__AETHER_CONTROL_STATE' not in source or 'pointerleave' in source:
               raise SystemExit('Touch/keyboard control hardening did not apply correctly.')
           main.write_text(source)
@@ -216,7 +216,7 @@ jobs:
           physics_path = Path('_site/src/physics.mjs')
           physics = physics_path.read_text()
           if 'this.steerFiltered = 0;' not in physics:
-              physics = physics.replace('    this.lastSpeed = 0;', '    this.lastSpeed = 0;\\n    this.steerFiltered = 0;', 1)
+              physics = physics.replace('    this.lastSpeed = 0;', '    this.lastSpeed = 0;\n    this.steerFiltered = 0;', 1)
           old_steer = '      const steerAngle = this.input.steer * this.preset.steering * clamp(24 / (speed + 8), 0.32, 1);'
           new_steer = """      // Smooth steering at the fixed simulation rate; reduce lock progressively at speed.
                 this.steerFiltered += (this.input.steer - this.steerFiltered) * (1 - Math.exp(-14 * FIXED_DT));
@@ -251,7 +251,7 @@ jobs:
           import re
           html = Path('_site/index.html')
           source = html.read_text()
-          source, n = re.subn(r'\s*<script type="importmap">.*?</script>\s*', '\\n', source, count=1, flags=re.S)
+          source, n = re.subn(r'\s*<script type="importmap">.*?</script>\s*', '\n', source, count=1, flags=re.S)
           if n != 1:
               raise SystemExit('Expected exactly one import map in index.html')
           bundle_src = f"src/app.bundle.js?v={os.environ['GITHUB_SHA']}"
@@ -274,7 +274,7 @@ jobs:
           })();
           </script>
           '''
-          source = source.replace('</body>', watchdog + '\\n</body>')
+          source = source.replace('</body>', watchdog + '\n</body>')
           if bundle_src not in source:
               raise SystemExit('Versioned bundle URL missing from published HTML')
           html.write_text(source)
