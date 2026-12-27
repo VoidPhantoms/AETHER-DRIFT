@@ -191,7 +191,7 @@ jobs:
               ("    const checkpoints = [3, 6, 9];", "    const checkpoints = [300, 600, 900];"),
               ("    while (performance.now() - start < 10_500) {", "    while (checkpointIndex < checkpoints.length && performance.now() - start < 180_000) {"),
               ("      if (checkpointIndex < checkpoints.length && elapsed >= checkpoints[checkpointIndex]) {", "      if (checkpointIndex < checkpoints.length && debug.fixedStepCount >= checkpoints[checkpointIndex]) {"),
-              ("          elapsed,\n          speed: vehicle.speed,", "          elapsed,\\n          simulatedSeconds: debug.fixedStepCount / 60,\\n          speed: vehicle.speed,"),
+              ("          elapsed," + chr(10) + "          speed: vehicle.speed,", "          elapsed," + chr(10) + "          simulatedSeconds: debug.fixedStepCount / 60," + chr(10) + "          speed: vehicle.speed,"),
               ("  const [three, six, nine] = result.samples;", "  const [five, ten, fifteen] = result.samples;"),
               ("  for (const sample of [three, six, nine]) {", "  for (const sample of [five, ten, fifteen]) {"),
               ("  if (!(three.distance > result.distanceStart + 5 && six.distance > three.distance && nine.distance > six.distance)) {", "  if (!(five.simulatedSeconds >= 5 && ten.simulatedSeconds >= 10 && fifteen.simulatedSeconds >= 15 && five.distance > result.distanceStart + 5 && ten.distance > five.distance && fifteen.distance > ten.distance)) {")
