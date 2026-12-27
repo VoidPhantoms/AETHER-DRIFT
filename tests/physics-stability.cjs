@@ -22,6 +22,7 @@ class Body {
     this.q = desc.rotation || { x: 0, y: 0, z: 0, w: 1 };
     this.v = { x: 0, y: 0, z: 0 };
     this.w = { x: 0, y: 0, z: 0 };
+    this.forces = [];
   }
   translation() { return { ...this.p }; }
   rotation() { return { ...this.q }; }
@@ -31,7 +32,7 @@ class Body {
   setRotation(v) { this.q = { ...v }; }
   setLinvel(v) { this.v = { ...v }; }
   setAngvel(v) { this.w = { ...v }; }
-  addForce() {}
+  addForce(v) { this.forces.push({ ...v }); }
 }
 class Controller {
   constructor() { this.wheels = Array.from({ length: 4 }, () => ({})); }
@@ -110,8 +111,11 @@ class World {
   assert(physics.lastEngineForce < 0, 'held brake near zero must engage reverse engine force');
   assert.equal(physics.lastBrakeForce, 0, 'reverse engine force must release service braking');
   physics.body.setLinvel({ x: 0, y: 0, z: 30 });
+  physics.body.forces = [];
   physics.step(1 / 60);
   assert(Math.abs(physics.forwardSpeed()) <= physics.preset.maxReverseSpeed + 0.01,
     'reverse motion must obey its independent speed limit');
+  assert(physics.body.forces[0].z < 0,
+    'aerodynamic drag must oppose reverse velocity rather than accelerate it');
   console.log('PASS stability contract: yaw-only chassis, launch clamp, recovery, brake-to-reverse and reverse-speed limit');
 })().catch(error => { console.error(error); process.exitCode = 1; });

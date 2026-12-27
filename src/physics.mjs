@@ -245,13 +245,16 @@ export class VehiclePhysics {
       this.controller.updateVehicle(this.world.integrationParameters.dt, this.R.QueryFilterFlags.EXCLUDE_DYNAMIC);
       // Aero forces follow the car's heading, not its total 3D velocity. Keep them modest
       // so downforce cannot overpower the suspension at normal race speeds.
-      const q = this.body.rotation();
-      const forwardX = -2 * (q.x * q.z + q.w * q.y);
-      const forwardY = -2 * (q.y * q.z - q.w * q.x);
-      const forwardZ = -1 + 2 * (q.x * q.x + q.y * q.y);
-      const dragMagnitude = Math.min(2200, speed * speed * 0.34);
-      if (speed > 0.05) {
-        this.body.addForce({ x: -forwardX * dragMagnitude, y: 0, z: -forwardZ * dragMagnitude }, true);
+      // Aero drag must oppose actual motion, including reverse and lateral drift.
+      const aeroVelocity = this.body.linvel();
+      const planarAeroSpeed = Math.hypot(aeroVelocity.x, aeroVelocity.z);
+      const dragMagnitude = Math.min(2200, planarAeroSpeed * planarAeroSpeed * 0.34);
+      if (planarAeroSpeed > 0.05) {
+        this.body.addForce({
+          x: -(aeroVelocity.x / planarAeroSpeed) * dragMagnitude,
+          y: 0,
+          z: -(aeroVelocity.z / planarAeroSpeed) * dragMagnitude
+        }, true);
       }
       this.body.addForce({ x: 0, y: -Math.min(2800, speed * speed * 0.45), z: 0 }, true);
       const before = this.body.linvel();
